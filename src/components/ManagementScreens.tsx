@@ -1212,8 +1212,8 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
               )}
               <span className="text-[10px] text-slate-400 block">
                 {isAr
-                  ? `قسط${provName ? ` · ${provName}` : ''} — يستحق يوم ${r.dueDay}`
-                  : `Installment${provName ? ` · ${provName}` : ''} — due on day ${r.dueDay}`}
+                  ? `قسط${provName ? ` · ${provName}` : ''} — دفعة ${formatDayMonth(r.dueDate, lang)}`
+                  : `Installment${provName ? ` · ${provName}` : ''} — ${formatDayMonth(r.dueDate, lang)} payment`}
               </span>
               {r.extendedTo && (
                 <span className="text-[10px] text-amber-400 font-bold block" data-testid="extended-line">
