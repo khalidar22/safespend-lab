@@ -103,6 +103,8 @@ export interface Installment {
   // (ISO yyyy-mm-dd) with an optional note. Cleared when paid or rolled.
   extendedTo?: string;
   extendNote?: string;
+  // Item 2c (lab): last 6 late payments recorded as paid, for undo.
+  paidCarried?: PaidCarriedRecord[];
   // Item 2 (lab): the salary-cycle key this record's paidThisCycle refers
   // to. Makes the start-of-cycle roll idempotent (opening twice in the same
   // cycle never adds a second overdue payment).
@@ -115,6 +117,18 @@ export interface CarriedPayment {
   dueDate: string;       // ISO yyyy-mm-dd, the original due date
   extendedTo?: string;   // ISO yyyy-mm-dd
   note?: string;
+}
+
+// Item 2c (lab): a late (carried) payment that was recorded as paid. Kept so
+// the payment can be undone: the original carried payment, the transaction
+// created for it, and the exact amounts applied.
+export interface PaidCarriedRecord {
+  carried: CarriedPayment;
+  txId: string;
+  paidOn: string;        // ISO yyyy-mm-dd the payment was recorded
+  amount: number;        // monthlyPayment at the time (= transaction amount)
+  total: number;         // plan total at the time (guards against edits)
+  applied: number;       // how much paidAmount actually increased
 }
 
 export interface FamilyMember {

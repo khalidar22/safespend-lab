@@ -34,7 +34,7 @@ export function formatMoney(amount: number, lang: AppLanguage, currencyCode: str
   return `${formattedNumber} ${symbol}`;
 }
 
-import { Transaction, SavingBox, Commitment, FamilyMember, Installment, CarriedPayment, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
+import { Transaction, SavingBox, Commitment, FamilyMember, Installment, CarriedPayment, PaidCarriedRecord, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
 
 /**
  * Sums the `amount` field across a list of items (transactions, commitments,
@@ -193,7 +193,7 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 export function isoDate(d: Date): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
-function parseIso(s: string): Date {
+export function parseIso(s: string): Date {
   const [y, m, d] = s.split('-').map(n => parseInt(n, 10));
   return new Date(y, (m || 1) - 1, d || 1);
 }
@@ -911,4 +911,69 @@ export function parseAmountInput(raw: string): ParsedAmount {
 export function lenientAmount(raw: string): number {
   const r = parseAmountInput(raw);
   return r.ok ? r.value : 0;
+}
+
+
+// ---------------------------------------------------------------------------
+// Item 2c (lab): paying a late payment can be undone (market: TimelyBills
+// "mark unpaid", undo toast). Pure functions so they can be simulated.
+// ---------------------------------------------------------------------------
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+// Record a carried (late) payment as paid. Returns null when it cannot apply.
+export function payCarriedPayment(inst: Installment, carriedId: string, txId: string, todayIso: string): Installment | null {
+  if (inst.remainingPayments <= 0) return null;
+  const list = Array.isArray(inst.carried) ? inst.carried : [];
+  const c = list.find(x => x.id === carriedId);
+  if (!c) return null;
+  const newPaid = Math.min(inst.total, inst.paidAmount + inst.monthlyPayment);
+  const rec: PaidCarriedRecord = {
+    carried: c, txId, paidOn: todayIso, amount: inst.monthlyPayment, total: inst.total,
+    applied: round2(newPaid - inst.paidAmount),
+  };
+  return {
+    ...inst,
+    paidAmount: newPaid,
+    remainingPayments: inst.remainingPayments - 1,
+    carried: list.filter(x => x.id !== carriedId),
+    paidCarried: [rec, ...(Array.isArray(inst.paidCarried) ? inst.paidCarried : [])].slice(0, 6),
+  };
+}
+
+export type UndoCarriedResult = { inst: Installment; txId: string } | { error: 'missing' | 'edited' };
+
+// Undo a recorded late payment: the payment returns to "overdue" with its
+// original date/extension/note; paid and remaining counters step back; the
+// caller deletes the transaction `txId`. Refuses if the plan was edited since.
+export function undoCarriedPayment(inst: Installment, carriedId: string): UndoCarriedResult {
+  const recs = Array.isArray(inst.paidCarried) ? inst.paidCarried : [];
+  const rec = recs.find(r => r.carried.id === carriedId);
+  if (!rec) return { error: 'missing' };
+  if (inst.monthlyPayment !== rec.amount || inst.total !== rec.total
+      || inst.remainingPayments + 1 > inst.totalPayments || inst.paidAmount + 0.005 < rec.applied) {
+    return { error: 'edited' };
+  }
+  const carried = Array.isArray(inst.carried) ? [...inst.carried] : [];
+  if (!carried.some(c => c.id === rec.carried.id)) carried.push(rec.carried);
+  carried.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  return {
+    inst: {
+      ...inst,
+      paidAmount: round2(inst.paidAmount - rec.applied),
+      remainingPayments: inst.remainingPayments + 1,
+      carried,
+      paidCarried: recs.filter(r => r.carried.id !== carriedId),
+    },
+    txId: rec.txId,
+  };
+}
+
+// Cancel an extension: the payment goes back to its original date (and shows
+// as overdue again if that date has passed). `carriedId` omitted = this
+// cycle's own payment.
+export function cancelInstallmentExtension(inst: Installment, carriedId?: string): Installment {
+  if (carriedId) {
+    return { ...inst, carried: (Array.isArray(inst.carried) ? inst.carried : []).map(c => c.id === carriedId ? { ...c, extendedTo: undefined, note: undefined } : c) };
+  }
+  return { ...inst, extendedTo: undefined, extendNote: undefined };
 }
