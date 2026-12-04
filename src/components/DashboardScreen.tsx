@@ -18,8 +18,8 @@ import {
   Flame,
   Sparkles
 } from 'lucide-react';
-import { Transaction, SavingBox, Commitment, FamilyMember, AppLanguage } from '../types';
-import { formatMoney, computeLiveSpent, sumAmounts, getPersonaInsight, sortCommitmentsByDueProximity, getDueReminders } from '../utils';
+import { Transaction, SavingBox, Commitment, FamilyMember, AppLanguage, Installment } from '../types';
+import { formatMoney, computeLiveSpent, sumAmounts, getPersonaInsight, sortCommitmentsByDueProximity, getDueReminders, installmentsAsDueItems } from '../utils';
 import { PERSONA_ACCENT } from '../mockData';
 
 interface DashboardScreenProps {
@@ -42,6 +42,7 @@ interface DashboardScreenProps {
   leftPoolTotal: number;
   selectedPersona: string | null;
   familyMembers: FamilyMember[];
+  installments?: Installment[];
 }
 
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
@@ -63,7 +64,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   lastSeenAlertState,
   leftPoolTotal,
   selectedPersona,
-  familyMembers
+  familyMembers,
+  installments = []
 }) => {
   const isAr = lang === 'ar';
 
@@ -262,10 +264,21 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* Due-day reminder: shown only while an unpaid commitment is due today
           or overdue; disappears as soon as it is marked paid. Draft texts. */}
       {(() => {
-        const { dueToday, overdue } = getDueReminders<Commitment>(commitments);
+        // Item 1 (lab): installments with a payment day join the same
+        // reminder, tagged "(قسط)". Commitments first, then installments.
+        type DueRow = { id: string; titleAr: string; titleEn: string; amount: number; dueDate: string; paid: boolean; active?: boolean; isInst?: boolean };
+        const commRows: DueRow[] = commitments.map(c => ({ id: c.id, titleAr: c.titleAr, titleEn: c.titleEn, amount: c.amount, dueDate: c.dueDate, paid: c.paid, active: c.active }));
+        const instRows: DueRow[] = installmentsAsDueItems(installments).map(i => ({ ...i, isInst: true }));
+        const cr = getDueReminders<DueRow>(commRows);
+        const ir = getDueReminders<DueRow>(instRows);
+        const dueToday = [...cr.dueToday, ...ir.dueToday];
+        // Keep the existing rule (oldest due day first) across both kinds.
+        const dim = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+        const eff = (r: DueRow) => Math.min(Math.max(parseInt(r.dueDate, 10) || 1, 1), dim);
+        const overdue = [...cr.overdue, ...ir.overdue].sort((a, b) => eff(a) - eff(b));
         if (dueToday.length === 0 && overdue.length === 0) return null;
         const MAX_ROWS = 2;
-        const renderRows = (list: Commitment[], isLate: boolean) => {
+        const renderRows = (list: DueRow[], isLate: boolean) => {
           const shown = list.slice(0, MAX_ROWS);
           const extra = list.length - shown.length;
           return (
@@ -275,6 +288,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   {isAr ? c.titleAr : c.titleEn}
                   {' — '}
                   {showBalances ? formatMoney(c.amount, lang, currency) : '•••'}
+                  {c.isInst ? (isAr ? ' (قسط)' : ' (installment)') : ''}
                   {isLate ? (isAr ? ` (موعده يوم ${parseInt(c.dueDate, 10)})` : ` (due on day ${parseInt(c.dueDate, 10)})`) : ''}
                 </div>
               ))}

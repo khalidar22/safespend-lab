@@ -43,7 +43,7 @@ import {
   LinkedBankAccount,
   KidsCard
 } from '../types';
-import { formatMoney, getCycleBounds, sumAmounts, getBnplGuardianStatus, projectBnplRatio, getZakatEstimate, computeEqualSplit, getTotalOwedToUser, buildSplitShareText, createDemoLinkedAccount, getLinkedAccountsTotal, createDemoKidsCard, todayLocalISO, isValidBackupShape, sortCommitmentsByDueProximity, resolveCommitmentPaidDate } from '../utils';
+import { formatMoney, nextInstallmentDue, formatDayMonth, parseDueDayInput, installmentsAsDueItems, getCycleBounds, sumAmounts, getBnplGuardianStatus, projectBnplRatio, getZakatEstimate, computeEqualSplit, getTotalOwedToUser, buildSplitShareText, createDemoLinkedAccount, getLinkedAccountsTotal, createDemoKidsCard, todayLocalISO, isValidBackupShape, sortCommitmentsByDueProximity, resolveCommitmentPaidDate } from '../utils';
 import { CURRENCIES, getCurrency } from '../currencies';
 import { getProvidersForCurrency, getProvider } from '../bnplProviders';
 import { supabase } from '../supabaseClient';
@@ -429,6 +429,9 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
   const [instTotal, setInstTotal] = useState<number | ''>('');
   const [instPayments, setInstPayments] = useState<number | ''>(4);
   const [instProviderId, setInstProviderId] = useState<string>('other');
+  // Item 1 (lab): payment day of month, required in the form.
+  const [instDueDay, setInstDueDay] = useState<string>('');
+  const [instDueDayError, setInstDueDayError] = useState<boolean>(false);
   const [installmentToDelete, setInstallmentToDelete] = useState<Installment | null>(null);
   // C13 fix: the old "Terms & Privacy Agreement" row was a plain, non-interactive
   // <div> with no onClick/href and no policy text anywhere in the codebase (verified
@@ -466,6 +469,8 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
     setInstTotal('');
     setInstPayments(4);
     setInstProviderId('other');
+    setInstDueDay('');
+    setInstDueDayError(false);
     setShowInstallmentForm(true);
   };
 
@@ -475,6 +480,8 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
     setInstTotal(inst.total);
     setInstPayments(inst.totalPayments);
     setInstProviderId(inst.providerId || 'other');
+    setInstDueDay(inst.dueDate ? String(parseInt(inst.dueDate, 10)) : '');
+    setInstDueDayError(false);
     setShowInstallmentForm(true);
   };
 
@@ -491,6 +498,10 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
     // downstream sum. Also reject non-finite (Infinity) for the same reason
     // the expense-amount fields do.
     if (!Number.isFinite(total) || total <= 0) return;
+    // Item 1 (lab): payment day is required for new and edited installments.
+    const dueDay = parseDueDayInput(instDueDay);
+    if (!dueDay) { setInstDueDayError(true); return; }
+    setInstDueDayError(false);
     const monthlyPayment = Math.round((total / Number(instPayments)) * 100) / 100;
 
     if (editingInstallmentId) {
@@ -523,6 +534,7 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
           paidAmount: newPaidAmount,
           monthlyPayment,
           providerId: instProviderId,
+          dueDate: dueDay,
         };
       }));
     } else {
@@ -537,6 +549,7 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
         monthlyPayment,
         paidThisCycle: false,
         providerId: instProviderId,
+        dueDate: dueDay,
       };
       setInstallments(prev => [newInstallment, ...prev]);
     }
@@ -1208,6 +1221,77 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
             })}
           </div>
         )}
+        {/* Item 1 (lab): installments section — display only. Not part of
+            any total here or on the dashboard. Same due/overdue rule as the
+            commitments above (getDueReminders semantics via day-of-month). */}
+        {installments.some(i => i.remainingPayments > 0) && (() => {
+          const items = sortCommitmentsByDueProximity(installmentsAsDueItems(installments));
+          const todayDayNum = new Date().getDate();
+          const daysInMonthNow = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+          return (
+            <div className="mt-6 flex flex-col gap-3" data-testid="upcoming-installments">
+              <div>
+                <h3 className="text-sm font-bold text-white">{isAr ? "الأقساط" : "Installments"}</h3>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  {isAr ? "لا تُحسب هذه الأقساط ضمن المبلغ المحجوز من راتبك." : "These installments are not counted in the amount reserved from your salary."}
+                </p>
+              </div>
+              {items.length === 0 ? (
+                <p className="text-xs text-slate-400 leading-relaxed" data-testid="upcoming-installments-empty">
+                  {isAr ? "لا أقساط بيوم سداد بعد. حدّد اليوم من شاشة الأقساط." : "No installments with a payment day yet. Set the day from the Installments screen."}
+                </p>
+              ) : items.map(it => {
+                const day = parseInt(it.dueDate, 10);
+                const effDay = Math.min(day, daysInMonthNow);
+                const isOverdue = !it.paid && effDay < todayDayNum;
+                const prov = it.providerId && it.providerId !== 'other' ? getProvider(it.providerId) : null;
+                const provName = prov ? (isAr ? prov.nameAr : prov.nameEn) : '';
+                return (
+                  <div
+                    key={it.id}
+                    data-testid="upcoming-inst-row"
+                    className={`w-full p-4 rounded-2xl border flex items-center justify-between ${
+                      it.paid
+                        ? 'bg-emerald-950/10 border-emerald-950/40 text-slate-400 opacity-60'
+                        : isOverdue
+                        ? 'bg-[#1a0808] border-rose-900/50'
+                        : 'bg-[#051613] border-emerald-900/40'
+                    }`}
+                  >
+                    <div>
+                      <h4 className={`text-xs font-bold ${it.paid ? 'line-through text-slate-400' : 'text-slate-100'}`}>
+                        {isAr ? it.titleAr : it.titleEn}
+                      </h4>
+                      <span className="text-[10px] text-slate-400 block">
+                        {isAr
+                          ? `قسط${provName ? ` · ${provName}` : ''} — يستحق يوم ${day}`
+                          : `Installment${provName ? ` · ${provName}` : ''} — due on day ${day}`}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-xs font-mono font-bold text-white">
+                        {showBalances ? formatMoney(it.amount, lang, currency) : '•••'}
+                      </div>
+                      <span className={`text-[8px] px-1.5 py-0.5 rounded font-bold ${
+                        it.paid ? 'bg-emerald-500/10 text-emerald-400' : isOverdue ? 'bg-rose-500/10 text-rose-400' : 'bg-amber-500/10 text-amber-500'
+                      }`}>
+                        {it.paid ? (isAr ? "تم الدفع" : "Paid") : isOverdue ? (isAr ? "متأخر" : "Overdue") : (isAr ? "مستحق" : "Due")}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                data-testid="manage-installments"
+                onClick={() => onNavigate('installments')}
+                className="self-start text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400"
+              >
+                {isAr ? "إدارة الأقساط" : "Manage installments"}
+              </button>
+            </div>
+          );
+        })()}
         <div className="h-24 shrink-0" />
       </div>
     );
@@ -1342,6 +1426,36 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
               </select>
             </div>
 
+            {/* Item 1 (lab): payment day of each month — required */}
+            <div className="flex flex-col gap-1">
+              <span className="text-[9px] text-emerald-500/80 font-bold px-1">
+                {isAr ? "يوم السداد من كل شهر" : "Payment day each month"}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                data-testid="inst-due-day"
+                value={instDueDay}
+                onChange={e => { setInstDueDay(e.target.value); if (instDueDayError) setInstDueDayError(false); }}
+                placeholder={isAr ? "مثال: 15" : "e.g. 15"}
+                className={`bg-[#030d0a] border px-3 py-2 text-xs rounded-xl text-white ${instDueDayError ? 'border-rose-500' : 'border-emerald-950'}`}
+                maxLength={2}
+              />
+              <p className="text-[9px] text-slate-400 px-1">
+                {isAr ? "مطلوب. ينبّهك التطبيق بموعد كل دفعة في هذا اليوم." : "Required. The app reminds you of each payment on this day."}
+              </p>
+              {(() => { const d = parseDueDayInput(instDueDay); return d && parseInt(d, 10) >= 29; })() && (
+                <p className="text-[9px] text-slate-400 px-1">
+                  {isAr ? "في الأشهر الأقصر يُعدّ آخر يوم في الشهر." : "In shorter months, the last day of the month is used."}
+                </p>
+              )}
+              {instDueDayError && (
+                <p className="text-[10px] text-rose-400 font-bold px-1" data-testid="inst-due-day-error">
+                  {isAr ? "حدّد يوم السداد (من 1 إلى 31)" : "Enter the payment day (1 to 31)"}
+                </p>
+              )}
+            </div>
+
             {/* Phase 1 — BNPL Guardian: proactive warning BEFORE this plan is saved, not after */}
             {projectedMonthlyPayment > 0 && guardianProjection.level !== 'safe' && (
               <div className={`p-2.5 rounded-xl border flex items-start gap-2 ${guardianColors[guardianProjection.level].border} ${guardianColors[guardianProjection.level].bg}`}>
@@ -1400,6 +1514,17 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
                     <span className="text-[9px] text-slate-400">
                       {isAr ? `القسط الشهري: ${formatMoney(inst.monthlyPayment, lang, currency)}` : `Monthly bill: ${formatMoney(inst.monthlyPayment, lang, currency)}`}
                     </span>
+                    {/* Item 1 (lab): payment day + next payment date */}
+                    {inst.dueDate && !isCompleted && (
+                      <span className="text-[9px] text-slate-300 block" data-testid="inst-due-line">
+                        {isAr ? `يستحق يوم ${parseInt(inst.dueDate, 10)} من كل شهر` : `Due on day ${parseInt(inst.dueDate, 10)} of each month`}
+                      </span>
+                    )}
+                    {(() => { const nd = nextInstallmentDue(inst); return nd ? (
+                      <span className="text-[9px] text-amber-400 font-bold block" data-testid="inst-next-line">
+                        {isAr ? `القسط القادم: ${formatDayMonth(nd, lang)}` : `Next payment: ${formatDayMonth(nd, lang)}`}
+                      </span>
+                    ) : null; })()}
                   </div>
                   <div className="flex items-center gap-1">
                     <span className={`text-[9px] px-2 py-0.5 rounded-full font-mono font-bold border ${isCompleted ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-[#071f1b] border-emerald-950 text-emerald-400'}`}>
@@ -1418,6 +1543,17 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
                 <div className="h-1.5 w-full bg-emerald-950/50 rounded-full overflow-hidden my-1">
                   <div className="h-full bg-amber-500 rounded-full" style={{ width: `${paidPct}%` }}></div>
                 </div>
+
+                {!inst.dueDate && !isCompleted && (
+                  <button
+                    type="button"
+                    data-testid="inst-set-day"
+                    onClick={() => handleStartEditInstallment(inst)}
+                    className="mt-1 mb-1 py-1.5 w-full text-[10px] font-bold rounded-lg border border-dashed border-amber-500/40 text-amber-400 hover:bg-amber-500/10"
+                  >
+                    {isAr ? "+ حدّد يوم السداد" : "+ Set payment day"}
+                  </button>
+                )}
 
                 {!isCompleted && inst.remainingPayments > 1 && (
                   <p className="text-[9px] text-slate-500 mb-1">

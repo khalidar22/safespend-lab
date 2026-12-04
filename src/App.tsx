@@ -1041,6 +1041,7 @@ export default function App() {
                   leftPoolTotal={leftPoolTotal}
                   selectedPersona={selectedPersona}
                   familyMembers={familyMembers}
+                  installments={installments}
                   onNavigate={(id) => {
                     if (id === 'notifications') {
                       // Snapshot the current negative-state fingerprint as "seen" —

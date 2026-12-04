@@ -92,6 +92,10 @@ export interface Installment {
   // e.g. 'tabby' | 'tamara' | 'klarna' | 'afterpay' | 'other'. Optional so
   // existing saved installments (pre-Phase 1) remain valid without migration.
   providerId?: string;
+  // Item 1 (lab): payment day of month, same format as Commitment.dueDate
+  // (e.g. "29"). Required by the add/edit form; optional in the type so
+  // installments saved before this field existed stay valid (no migration).
+  dueDate?: string;
 }
 
 export interface FamilyMember {

@@ -124,6 +124,61 @@ export function getDueReminders<T extends { dueDate: string; paid: boolean; acti
   };
 }
 
+// Item 1 (lab): installments with a payment day go through the exact same
+// due-today / overdue rule as commitments. An installment counts as "open"
+// while it still has payments left and this cycle's payment is not marked.
+// Installments without a day (saved before the field existed) never appear.
+export function installmentsAsDueItems(installments: Installment[]) {
+  return installments
+    .filter(i => !!i.dueDate && i.remainingPayments > 0)
+    .map(i => ({
+      id: i.id,
+      titleAr: i.titleAr,
+      titleEn: i.titleEn,
+      amount: i.monthlyPayment,
+      dueDate: i.dueDate as string,
+      paid: !!i.paidThisCycle,
+      active: true,
+      providerId: i.providerId,
+    }));
+}
+
+const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const EN_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Item 1 (lab): date of the next payment to show on the card. If this
+// month's payment is already marked paid, it is next month's occurrence;
+// otherwise it is this month's (even if that day has passed — then it is
+// overdue, not skipped). Day 29–31 is clamped to short months without
+// changing the stored day. Returns null when no day or plan completed.
+export function nextInstallmentDue(inst: Installment, today: Date = new Date()): Date | null {
+  if (!inst.dueDate || inst.remainingPayments <= 0) return null;
+  const day = Math.min(Math.max(parseInt(inst.dueDate, 10) || 1, 1), 31);
+  const monthOffset = inst.paidThisCycle ? 1 : 0;
+  const y = today.getFullYear();
+  const m = today.getMonth() + monthOffset;
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(day, daysInMonth));
+}
+
+export function formatDayMonth(d: Date, lang: AppLanguage): string {
+  return lang === 'ar'
+    ? `${d.getDate()} ${AR_MONTHS[d.getMonth()]}`
+    : `${EN_MONTHS_SHORT[d.getMonth()]} ${d.getDate()}`;
+}
+
+// Item 1 (lab): accepts Arabic-Indic digits like the amount fields do.
+// Returns the day as a string "1".."31", or null if invalid.
+export function parseDueDayInput(raw: string): string | null {
+  const ascii = String(raw)
+    .replace(/[٠-٩]/g, ch => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, ch => String(ch.charCodeAt(0) - 0x06F0))
+    .trim();
+  if (!/^\d{1,2}$/.test(ascii)) return null;
+  const n = parseInt(ascii, 10);
+  return n >= 1 && n <= 31 ? String(n) : null;
+}
+
 /**
  * H20 fix: validates that a parsed JSON backup file actually looks like a
  * SafeSpend export before handleImportState is allowed to apply it to the
