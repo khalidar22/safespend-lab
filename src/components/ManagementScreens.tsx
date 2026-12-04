@@ -43,7 +43,8 @@ import {
   LinkedBankAccount,
   KidsCard
 } from '../types';
-import { formatMoney, nextInstallmentDue, formatDayMonth, parseDueDayInput, installmentsAsDueItems, getCycleBounds, sumAmounts, getBnplGuardianStatus, projectBnplRatio, getZakatEstimate, computeEqualSplit, getTotalOwedToUser, buildSplitShareText, createDemoLinkedAccount, getLinkedAccountsTotal, createDemoKidsCard, todayLocalISO, isValidBackupShape, sortCommitmentsByDueProximity, resolveCommitmentPaidDate } from '../utils';
+import type { InstallmentPaymentRow } from '../utils';
+import { formatMoney, nextInstallmentDue, formatDayMonth, parseDueDayInput, getInstallmentPaymentRows, formatDaysLate, isoDate, getCycleBounds, sumAmounts, getBnplGuardianStatus, projectBnplRatio, getZakatEstimate, computeEqualSplit, getTotalOwedToUser, buildSplitShareText, createDemoLinkedAccount, getLinkedAccountsTotal, createDemoKidsCard, todayLocalISO, isValidBackupShape, sortCommitmentsByDueProximity, resolveCommitmentPaidDate } from '../utils';
 import { CURRENCIES, getCurrency } from '../currencies';
 import { getProvidersForCurrency, getProvider } from '../bnplProviders';
 import { supabase } from '../supabaseClient';
@@ -535,6 +536,8 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
           monthlyPayment,
           providerId: instProviderId,
           dueDate: dueDay,
+          // Item 2 (lab): never more carried payments than payments left.
+          carried: Array.isArray(i.carried) ? i.carried.slice(0, newRemaining) : i.carried,
         };
       }));
     } else {
@@ -801,6 +804,9 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
     if (!target || target.remainingPayments <= 0) return; // completed plans can't be paid again
 
     if (!target.paidThisCycle) {
+      // Item 2 (lab): no payment slot left this cycle (all remaining
+      // payments are carried overdue ones) -> nothing to pay here.
+      if (target.remainingPayments <= (Array.isArray(target.carried) ? target.carried.length : 0)) return;
       const newTxId = `tx-inst-${id}-${Date.now()}`;
       const newTx = {
         id: newTxId,
@@ -820,6 +826,8 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
         linkedTxId: newTxId,
         paidAmount: i.paidAmount + i.monthlyPayment,
         remainingPayments: i.remainingPayments - 1,
+        extendedTo: undefined,
+        extendNote: undefined,
       } : i));
     } else {
       if (target.linkedTxId) {
@@ -833,6 +841,53 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
         remainingPayments: i.remainingPayments + 1,
       } : i));
     }
+  };
+
+  // Item 2 (lab): record a carried (late) payment, dated today.
+  const handlePayCarried = (instId: string, carriedId: string) => {
+    const target = installments.find(i => i.id === instId);
+    if (!target || target.remainingPayments <= 0) return;
+    const carriedList = Array.isArray(target.carried) ? target.carried : [];
+    if (!carriedList.some(c => c.id === carriedId)) return;
+    const newTx = {
+      id: `tx-inst-${instId}-${Date.now()}`,
+      titleAr: `سداد قسط: ${target.titleAr}`,
+      titleEn: `Installment Payment: ${target.titleEn}`,
+      categoryAr: 'أقساط',
+      categoryEn: 'Installments',
+      amount: target.monthlyPayment,
+      type: 'expense' as const,
+      date: todayLocalISO(),
+      icon: 'credit-card',
+    };
+    setTransactions(prev => [newTx, ...prev]);
+    setInstallments(prev => prev.map(i => i.id === instId ? {
+      ...i,
+      paidAmount: Math.min(i.total, i.paidAmount + i.monthlyPayment),
+      remainingPayments: i.remainingPayments - 1,
+      carried: (Array.isArray(i.carried) ? i.carried : []).filter(c => c.id !== carriedId),
+    } : i));
+  };
+  const handlePayRow = (row: InstallmentPaymentRow) => {
+    if (row.kind === 'carried' && row.carriedId) handlePayCarried(row.instId, row.carriedId);
+    else handleToggleInstallment(row.instId);
+  };
+  // Item 2 (lab): "I extended the due date" — inline form state.
+  const [extendRowKey, setExtendRowKey] = useState<string | null>(null);
+  const [extendDate, setExtendDate] = useState<string>('');
+  const [extendNoteText, setExtendNoteText] = useState<string>('');
+  const handleSaveExtend = (row: InstallmentPaymentRow) => {
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(extendDate) || extendDate < isoDate(tomorrow)) return;
+    const note = extendNoteText.trim().slice(0, 120) || undefined;
+    setInstallments(prev => prev.map(i => {
+      if (i.id !== row.instId) return i;
+      if (row.kind === 'carried') {
+        return { ...i, carried: (Array.isArray(i.carried) ? i.carried : []).map(c => c.id === row.carriedId ? { ...c, extendedTo: extendDate, note } : c) };
+      }
+      return { ...i, extendedTo: extendDate, extendNote: note };
+    }));
+    setExtendRowKey(null);
   };
 
   const exportData = () => {
@@ -1123,6 +1178,98 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
 
   // Screen 13: Upcoming Commitments list
   if (screenId === 'upcoming') {
+    // Item 2 (lab): every installment payment row for today.
+    const instRows = getInstallmentPaymentRows(installments);
+    const byDate = (a: InstallmentPaymentRow, b: InstallmentPaymentRow) =>
+      (a.extendedTo || a.dueDate).getTime() - (b.extendedTo || b.dueDate).getTime();
+    const instRowsOverdue = instRows.filter(r => r.status === 'overdue').sort(byDate);
+    const instRowsNotOverdue = instRows.filter(r => r.status !== 'overdue').sort(byDate);
+    const instOverdueTotal = instRowsOverdue.reduce((a, r) => a + r.amount, 0);
+    const tomorrowIso = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return isoDate(d); })();
+    const renderInstRow = (r: InstallmentPaymentRow, inOverdue: boolean) => {
+      const prov = r.providerId && r.providerId !== 'other' ? getProvider(r.providerId) : null;
+      const provName = prov ? (isAr ? prov.nameAr : prov.nameEn) : '';
+      const title = isAr ? r.titleAr : r.titleEn;
+      const money = showBalances ? formatMoney(r.amount, lang, currency) : '•••';
+      const isPaid = r.status === 'paid';
+      return (
+        <div
+          key={r.key}
+          data-testid={inOverdue ? 'overdue-row' : 'upcoming-inst-row'}
+          className={`w-full p-4 rounded-2xl border flex flex-col gap-2 ${
+            isPaid ? 'bg-emerald-950/10 border-emerald-950/40 text-slate-400 opacity-60'
+            : inOverdue ? 'bg-[#1a0808] border-rose-900/50' : 'bg-[#051613] border-emerald-900/40'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              {inOverdue ? (
+                <h4 className="text-xs font-bold text-slate-100" data-testid="overdue-line">
+                  {`${title} — ${formatDaysLate(r.daysLate, lang)} · ${money}`}
+                </h4>
+              ) : (
+                <h4 className={`text-xs font-bold ${isPaid ? 'line-through text-slate-400' : 'text-slate-100'}`}>{title}</h4>
+              )}
+              <span className="text-[10px] text-slate-400 block">
+                {isAr
+                  ? `قسط${provName ? ` · ${provName}` : ''} — يستحق يوم ${r.dueDay}`
+                  : `Installment${provName ? ` · ${provName}` : ''} — due on day ${r.dueDay}`}
+              </span>
+              {r.extendedTo && (
+                <span className="text-[10px] text-amber-400 font-bold block" data-testid="extended-line">
+                  {isAr ? `مُدِّد إلى ${formatDayMonth(r.extendedTo, lang)}` : `Extended to ${formatDayMonth(r.extendedTo, lang)}`}
+                </span>
+              )}
+              {r.note && <span className="text-[10px] text-slate-500 block">{r.note}</span>}
+            </div>
+            {!inOverdue && (
+              <div className="text-right">
+                <div className="text-xs font-mono font-bold text-white">{money}</div>
+                <span className={`text-[8px] px-1.5 py-0.5 rounded font-bold ${isPaid ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-500'}`}>
+                  {isPaid ? (isAr ? "تم الدفع" : "Paid") : (isAr ? "مستحق" : "Due")}
+                </span>
+              </div>
+            )}
+          </div>
+          {!isPaid && extendRowKey !== r.key && (
+            <div className="flex gap-2">
+              <button type="button" data-testid="row-pay" onClick={() => handlePayRow(r)}
+                className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-amber-500 text-[#030d0a]">
+                {isAr ? 'سجّل الدفع' : 'Record payment'}
+              </button>
+              <button type="button" data-testid="row-extend"
+                onClick={() => { setExtendRowKey(r.key); setExtendDate(r.extendedTo ? isoDate(r.extendedTo) : ''); setExtendNoteText(r.note || ''); }}
+                className="text-[11px] font-bold px-3 py-1.5 rounded-xl border border-amber-500/40 text-amber-400">
+                {isAr ? 'مدّدت الموعد' : 'Due date extended'}
+              </button>
+            </div>
+          )}
+          {extendRowKey === r.key && (
+            <div className="flex flex-col gap-1.5" data-testid="extend-form">
+              <span className="text-[9px] text-emerald-500/80 font-bold px-1">{isAr ? 'الموعد الجديد' : 'New due date'}</span>
+              <input type="date" data-testid="extend-date" value={extendDate} min={tomorrowIso}
+                onChange={e => setExtendDate(e.target.value)}
+                className="bg-[#030d0a] border border-emerald-950 px-3 py-2 text-xs rounded-xl text-white" />
+              <input type="text" data-testid="extend-note" value={extendNoteText} maxLength={120}
+                onChange={e => setExtendNoteText(e.target.value)}
+                placeholder={isAr ? 'ملاحظة (اختياري)' : 'Note (optional)'}
+                className="bg-[#030d0a] border border-emerald-950 px-3 py-2 text-xs rounded-xl text-white" />
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" data-testid="extend-save" onClick={() => handleSaveExtend(r)}
+                  disabled={!extendDate || extendDate < tomorrowIso}
+                  className="py-2 bg-emerald-500 text-slate-950 text-xs font-bold rounded-xl disabled:opacity-40">
+                  {isAr ? 'حفظ' : 'Save'}
+                </button>
+                <button type="button" onClick={() => setExtendRowKey(null)}
+                  className="py-2 bg-[#020d0a] border border-emerald-950 text-slate-400 text-xs font-bold rounded-xl">
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
     return (
       <div className="flex flex-col h-full bg-[#030d0a] text-slate-100 p-5 overflow-y-auto pb-24" dir={isAr ? 'rtl' : 'ltr'}>
         <div className="flex items-center gap-3 mb-6">
@@ -1135,6 +1282,18 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
         <p className="text-xs text-slate-400 mb-4">
           {isAr ? "الفواتير والأقساط المستحقة خلال الـ 30 يوماً القادمة:" : "Bills and debt payments due within the next 30 days:"}
         </p>
+
+        {/* Item 2 (lab): overdue installment payments — this month's that
+            passed their date, and earlier months' that were never recorded.
+            They stay here until recorded as paid or extended. */}
+        {instRowsOverdue.length > 0 && (
+          <div className="mb-6 flex flex-col gap-3" data-testid="upcoming-overdue">
+            <h3 className="text-sm font-bold text-rose-400" data-testid="overdue-heading">
+              {isAr ? `متأخر: ${showBalances ? formatMoney(instOverdueTotal, lang, currency) : '•••'}` : `Overdue: ${showBalances ? formatMoney(instOverdueTotal, lang, currency) : '•••'}`}
+            </h3>
+            {instRowsOverdue.map(r => renderInstRow(r, true))}
+          </div>
+        )}
 
         {/* M21 fix: an empty commitments list previously rendered this whole
             section as blank space with no explanation — indistinguishable
@@ -1221,77 +1380,32 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
             })}
           </div>
         )}
-        {/* Item 1 (lab): installments section — display only. Not part of
-            any total here or on the dashboard. Same due/overdue rule as the
-            commitments above (getDueReminders semantics via day-of-month). */}
-        {installments.some(i => i.remainingPayments > 0) && (() => {
-          const items = sortCommitmentsByDueProximity(installmentsAsDueItems(installments));
-          const todayDayNum = new Date().getDate();
-          const daysInMonthNow = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-          return (
-            <div className="mt-6 flex flex-col gap-3" data-testid="upcoming-installments">
-              <div>
-                <h3 className="text-sm font-bold text-white">{isAr ? "الأقساط" : "Installments"}</h3>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  {isAr ? "لا تُحسب هذه الأقساط ضمن المبلغ المحجوز من راتبك." : "These installments are not counted in the amount reserved from your salary."}
-                </p>
-              </div>
-              {items.length === 0 ? (
-                <p className="text-xs text-slate-400 leading-relaxed" data-testid="upcoming-installments-empty">
-                  {isAr ? "لا أقساط بيوم سداد بعد. حدّد اليوم من شاشة الأقساط." : "No installments with a payment day yet. Set the day from the Installments screen."}
-                </p>
-              ) : items.map(it => {
-                const day = parseInt(it.dueDate, 10);
-                const effDay = Math.min(day, daysInMonthNow);
-                const isOverdue = !it.paid && effDay < todayDayNum;
-                const prov = it.providerId && it.providerId !== 'other' ? getProvider(it.providerId) : null;
-                const provName = prov ? (isAr ? prov.nameAr : prov.nameEn) : '';
-                return (
-                  <div
-                    key={it.id}
-                    data-testid="upcoming-inst-row"
-                    className={`w-full p-4 rounded-2xl border flex items-center justify-between ${
-                      it.paid
-                        ? 'bg-emerald-950/10 border-emerald-950/40 text-slate-400 opacity-60'
-                        : isOverdue
-                        ? 'bg-[#1a0808] border-rose-900/50'
-                        : 'bg-[#051613] border-emerald-900/40'
-                    }`}
-                  >
-                    <div>
-                      <h4 className={`text-xs font-bold ${it.paid ? 'line-through text-slate-400' : 'text-slate-100'}`}>
-                        {isAr ? it.titleAr : it.titleEn}
-                      </h4>
-                      <span className="text-[10px] text-slate-400 block">
-                        {isAr
-                          ? `قسط${provName ? ` · ${provName}` : ''} — يستحق يوم ${day}`
-                          : `Installment${provName ? ` · ${provName}` : ''} — due on day ${day}`}
-                      </span>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xs font-mono font-bold text-white">
-                        {showBalances ? formatMoney(it.amount, lang, currency) : '•••'}
-                      </div>
-                      <span className={`text-[8px] px-1.5 py-0.5 rounded font-bold ${
-                        it.paid ? 'bg-emerald-500/10 text-emerald-400' : isOverdue ? 'bg-rose-500/10 text-rose-400' : 'bg-amber-500/10 text-amber-500'
-                      }`}>
-                        {it.paid ? (isAr ? "تم الدفع" : "Paid") : isOverdue ? (isAr ? "متأخر" : "Overdue") : (isAr ? "مستحق" : "Due")}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-              <button
-                type="button"
-                data-testid="manage-installments"
-                onClick={() => onNavigate('installments')}
-                className="self-start text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400"
-              >
-                {isAr ? "إدارة الأقساط" : "Manage installments"}
-              </button>
+        {/* Item 1 + Item 2 (lab): installments that are not overdue (due,
+            due today, extended, or paid this month). Display + actions; not
+            part of any total. Overdue ones are in the "متأخر" section above. */}
+        {installments.some(i => i.remainingPayments > 0) && (
+          <div className="mt-6 flex flex-col gap-3" data-testid="upcoming-installments">
+            <div>
+              <h3 className="text-sm font-bold text-white">{isAr ? "الأقساط" : "Installments"}</h3>
+              <p className="text-[10px] text-slate-400 mt-1">
+                {isAr ? "لا تُحسب هذه الأقساط ضمن المبلغ المحجوز من راتبك." : "These installments are not counted in the amount reserved from your salary."}
+              </p>
             </div>
-          );
-        })()}
+            {instRowsNotOverdue.length === 0 && instRowsOverdue.length === 0 ? (
+              <p className="text-xs text-slate-400 leading-relaxed" data-testid="upcoming-installments-empty">
+                {isAr ? "لا أقساط بيوم سداد بعد. حدّد اليوم من شاشة الأقساط." : "No installments with a payment day yet. Set the day from the Installments screen."}
+              </p>
+            ) : instRowsNotOverdue.map(r => renderInstRow(r, false))}
+            <button
+              type="button"
+              data-testid="manage-installments"
+              onClick={() => onNavigate('installments')}
+              className="self-start text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400"
+            >
+              {isAr ? "إدارة الأقساط" : "Manage installments"}
+            </button>
+          </div>
+        )}
         <div className="h-24 shrink-0" />
       </div>
     );
@@ -1561,7 +1675,7 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
                   </p>
                 )}
 
-                {!isCompleted && (
+                {!isCompleted && (inst.paidThisCycle || inst.remainingPayments > (Array.isArray(inst.carried) ? inst.carried.length : 0)) && (
                   <button
                     type="button"
                     onClick={() => handleToggleInstallment(inst.id)}

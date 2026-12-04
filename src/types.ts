@@ -96,6 +96,25 @@ export interface Installment {
   // (e.g. "29"). Required by the add/edit form; optional in the type so
   // installments saved before this field existed stay valid (no migration).
   dueDate?: string;
+  // Item 2 (lab): nothing vanishes. Payments from earlier cycles that were
+  // not recorded stay here until paid. Optional (no migration).
+  carried?: CarriedPayment[];
+  // Item 2 (lab): the current cycle's payment was extended to this date
+  // (ISO yyyy-mm-dd) with an optional note. Cleared when paid or rolled.
+  extendedTo?: string;
+  extendNote?: string;
+  // Item 2 (lab): the salary-cycle key this record's paidThisCycle refers
+  // to. Makes the start-of-cycle roll idempotent (opening twice in the same
+  // cycle never adds a second overdue payment).
+  cycleKey?: string;
+}
+
+export interface CarriedPayment {
+  id: string;
+  cycleKey: string;      // cycle the payment belonged to
+  dueDate: string;       // ISO yyyy-mm-dd, the original due date
+  extendedTo?: string;   // ISO yyyy-mm-dd
+  note?: string;
 }
 
 export interface FamilyMember {

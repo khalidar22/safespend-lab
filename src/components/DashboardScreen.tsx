@@ -19,7 +19,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { Transaction, SavingBox, Commitment, FamilyMember, AppLanguage, Installment } from '../types';
-import { formatMoney, computeLiveSpent, sumAmounts, getPersonaInsight, sortCommitmentsByDueProximity, getDueReminders, installmentsAsDueItems } from '../utils';
+import { formatMoney, computeLiveSpent, sumAmounts, getPersonaInsight, sortCommitmentsByDueProximity, getDueReminders, getInstallmentPaymentRows, formatDaysLate } from '../utils';
 import { PERSONA_ACCENT } from '../mockData';
 
 interface DashboardScreenProps {
@@ -264,18 +264,21 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* Due-day reminder: shown only while an unpaid commitment is due today
           or overdue; disappears as soon as it is marked paid. Draft texts. */}
       {(() => {
-        // Item 1 (lab): installments with a payment day join the same
-        // reminder, tagged "(قسط)". Commitments first, then installments.
-        type DueRow = { id: string; titleAr: string; titleEn: string; amount: number; dueDate: string; paid: boolean; active?: boolean; isInst?: boolean };
-        const commRows: DueRow[] = commitments.map(c => ({ id: c.id, titleAr: c.titleAr, titleEn: c.titleEn, amount: c.amount, dueDate: c.dueDate, paid: c.paid, active: c.active }));
-        const instRows: DueRow[] = installmentsAsDueItems(installments).map(i => ({ ...i, isInst: true }));
+        // Item 1 + 2 (lab): installments join the same reminder, tagged
+        // "(قسط)". This month's overdue payment reads "(موعده يوم N)" like a
+        // commitment; a payment carried from an earlier month reads
+        // "متأخر N أيام · المبلغ". Overdue rows are ordered by date.
+        type DueRow = { id: string; titleAr: string; titleEn: string; amount: number; dueDate: string; paid: boolean; active?: boolean; isInst?: boolean; carriedDays?: number; sortTime: number };
+        const now = new Date();
+        const thisMonthTime = (day: string) => new Date(now.getFullYear(), now.getMonth(), Math.min(Math.max(parseInt(day, 10) || 1, 1), new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate())).getTime();
+        const commRows: DueRow[] = commitments.map(c => ({ id: c.id, titleAr: c.titleAr, titleEn: c.titleEn, amount: c.amount, dueDate: c.dueDate, paid: c.paid, active: c.active, sortTime: thisMonthTime(c.dueDate) }));
         const cr = getDueReminders<DueRow>(commRows);
-        const ir = getDueReminders<DueRow>(instRows);
-        const dueToday = [...cr.dueToday, ...ir.dueToday];
-        // Keep the existing rule (oldest due day first) across both kinds.
-        const dim = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
-        const eff = (r: DueRow) => Math.min(Math.max(parseInt(r.dueDate, 10) || 1, 1), dim);
-        const overdue = [...cr.overdue, ...ir.overdue].sort((a, b) => eff(a) - eff(b));
+        const instRows = getInstallmentPaymentRows(installments, now);
+        const toRow = (r: ReturnType<typeof getInstallmentPaymentRows>[number]): DueRow => ({
+          id: r.key, titleAr: r.titleAr, titleEn: r.titleEn, amount: r.amount, dueDate: String(r.dueDay), paid: false, isInst: true,
+          carriedDays: (r.status === 'overdue' && (r.kind === 'carried' || r.extendedTo)) ? r.daysLate : undefined, sortTime: (r.extendedTo || r.dueDate).getTime() });
+        const dueToday = [...cr.dueToday, ...instRows.filter(r => r.status === 'dueToday').map(toRow)];
+        const overdue = [...cr.overdue, ...instRows.filter(r => r.status === 'overdue').map(toRow)].sort((a, b) => a.sortTime - b.sortTime);
         if (dueToday.length === 0 && overdue.length === 0) return null;
         const MAX_ROWS = 2;
         const renderRows = (list: DueRow[], isLate: boolean) => {
@@ -287,9 +290,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <div key={c.id} className="text-xs text-slate-100 font-bold">
                   {isAr ? c.titleAr : c.titleEn}
                   {' — '}
+                  {c.carriedDays !== undefined ? `${formatDaysLate(c.carriedDays, lang)} · ` : ''}
                   {showBalances ? formatMoney(c.amount, lang, currency) : '•••'}
                   {c.isInst ? (isAr ? ' (قسط)' : ' (installment)') : ''}
-                  {isLate ? (isAr ? ` (موعده يوم ${parseInt(c.dueDate, 10)})` : ` (due on day ${parseInt(c.dueDate, 10)})`) : ''}
+                  {isLate && c.carriedDays === undefined ? (isAr ? ` (موعده يوم ${parseInt(c.dueDate, 10)})` : ` (due on day ${parseInt(c.dueDate, 10)})`) : ''}
                 </div>
               ))}
               {extra > 0 ? (

@@ -54,7 +54,7 @@ import {
   INITIAL_GOALS,
   INITIAL_FAMILY_MEMBERS
 } from './mockData';
-import { formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, todayLocalISO } from './utils';
+import { formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, todayLocalISO , rollInstallmentToCycle } from './utils';
 import { loadAppState, saveAppState, saveConflictBackup } from './storage';
 import { KEY_APP_STATE, KEY_DEMO_NOTICE_SEEN, KEY_TOUR_SEEN } from './storageKeys';
 import { supabase } from './supabaseClient';
@@ -475,11 +475,13 @@ export default function App() {
       // Same reset for installments — but ONLY for plans that still have remaining payments.
       // A fully paid-off installment (remainingPayments === 0) must stay completed forever,
       // never re-appear as due again.
-      setInstallments(prev => prev.map(inst =>
-        inst.remainingPayments > 0
-          ? { ...inst, paidThisCycle: false, linkedTxId: undefined }
-          : inst
-      ));
+      // Item 2 (lab): instead of silently resetting, an unpaid payment of an
+      // installment that has a payment day is kept as a carried overdue
+      // payment (one per missed cycle, never more than remainingPayments).
+      // Idempotent via each installment's cycleKey. Installments without a
+      // payment day keep the old reset.
+      const prevKey = lastResetCycleKey;
+      setInstallments(prev => prev.map(inst => rollInstallmentToCycle(inst, prevKey, currentCycleKey, salaryDay)));
     }
 
     if (lastResetCycleKey !== currentCycleKey) {

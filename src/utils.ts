@@ -34,7 +34,7 @@ export function formatMoney(amount: number, lang: AppLanguage, currencyCode: str
   return `${formattedNumber} ${symbol}`;
 }
 
-import { Transaction, SavingBox, Commitment, FamilyMember, Installment, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
+import { Transaction, SavingBox, Commitment, FamilyMember, Installment, CarriedPayment, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
 
 /**
  * Sums the `amount` field across a list of items (transactions, commitments,
@@ -153,6 +153,13 @@ const EN_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug',
 // changing the stored day. Returns null when no day or plan completed.
 export function nextInstallmentDue(inst: Installment, today: Date = new Date()): Date | null {
   if (!inst.dueDate || inst.remainingPayments <= 0) return null;
+  // Item 2 (lab): this month's payment was extended -> show the new date.
+  if (!inst.paidThisCycle && inst.extendedTo) {
+    const [ey, em, ed] = inst.extendedTo.split('-').map(n => parseInt(n, 10));
+    if (ey && em && ed) return new Date(ey, em - 1, ed);
+  }
+  // Item 2 (lab): no regular payment left beyond the carried overdue ones.
+  if (!inst.paidThisCycle && inst.remainingPayments <= (Array.isArray(inst.carried) ? inst.carried.length : 0)) return null;
   const day = Math.min(Math.max(parseInt(inst.dueDate, 10) || 1, 1), 31);
   const monthOffset = inst.paidThisCycle ? 1 : 0;
   const y = today.getFullYear();
@@ -177,6 +184,125 @@ export function parseDueDayInput(raw: string): string | null {
   if (!/^\d{1,2}$/.test(ascii)) return null;
   const n = parseInt(ascii, 10);
   return n >= 1 && n <= 31 ? String(n) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Item 2 (lab): overdue installment payments never vanish.
+// ---------------------------------------------------------------------------
+const pad2 = (n: number) => String(n).padStart(2, '0');
+export function isoDate(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function parseIso(s: string): Date {
+  const [y, m, d] = s.split('-').map(n => parseInt(n, 10));
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+function startOfDay(d: Date): Date { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function dayDiff(a: Date, b: Date): number { // whole days from a to b
+  return Math.round((startOfDay(b).getTime() - startOfDay(a).getTime()) / 86400000);
+}
+function dim(y: number, m: number): number { return new Date(y, m + 1, 0).getDate(); }
+function parseCycleKey(k: string): [number, number] | null {
+  const m = /^(\d{4})-(\d{1,2})$/.exec(k || '');
+  return m ? [parseInt(m[1], 10), parseInt(m[2], 10)] : null;
+}
+function nextCycleKey(k: string): string {
+  const p = parseCycleKey(k)!; const m = p[1] + 1;
+  return m > 11 ? `${p[0] + 1}-0` : `${p[0]}-${m}`;
+}
+// The due date of `dueDay` inside the salary cycle that starts at cycle key
+// `k` (same "year-zeroBasedMonth" keys the app already stores).
+export function dueDateInCycle(k: string, dueDay: number, salaryDay: number): Date {
+  const [y, m] = parseCycleKey(k)!;
+  const start = new Date(y, m, Math.min(salaryDay, dim(y, m)));
+  let cand = new Date(y, m, Math.min(dueDay, dim(y, m)));
+  if (cand < start) cand = new Date(y, m + 1, Math.min(dueDay, dim(y, m + 1)));
+  return cand;
+}
+
+// Start-of-cycle roll for ONE installment. Replaces the old blanket
+// "paidThisCycle = false" reset. Idempotent through inst.cycleKey.
+// For each cycle from the installment's own cycle up to (not including)
+// the current one, an unpaid payment slot becomes a carried overdue
+// payment. A slot exists only while remainingPayments > carried.length,
+// so the plan can never grow past its real number of payments.
+export function rollInstallmentToCycle(
+  inst: Installment, fallbackKey: string, currentKey: string, salaryDay: number
+): Installment {
+  const from = inst.cycleKey || fallbackKey;
+  if (!from || from === currentKey || !parseCycleKey(from) || !parseCycleKey(currentKey)) {
+    return inst.cycleKey === currentKey ? inst : { ...inst, cycleKey: currentKey };
+  }
+  // Completed plan: stays completed; it simply stops showing as 'paid this
+  // cycle' once a new cycle starts (it is never due again).
+  if (inst.remainingPayments <= 0) return { ...inst, paidThisCycle: false, linkedTxId: undefined, cycleKey: currentKey };
+  // Installments without a payment day keep the old behaviour (no carry).
+  if (!inst.dueDate) {
+    return { ...inst, paidThisCycle: false, linkedTxId: undefined, cycleKey: currentKey };
+  }
+  const dueDay = Math.min(Math.max(parseInt(inst.dueDate, 10) || 1, 1), 31);
+  const carried: CarriedPayment[] = Array.isArray(inst.carried) ? [...inst.carried] : [];
+  let k = from; let first = true; let guard = 0;
+  while (k !== currentKey && guard++ < 120) {
+    const unpaid = first ? !inst.paidThisCycle : true;
+    const slot = inst.remainingPayments > carried.length;
+    if (unpaid && slot && !carried.some(c => c.cycleKey === k)) {
+      const item: CarriedPayment = { id: `cp-${inst.id}-${k}`, cycleKey: k, dueDate: isoDate(dueDateInCycle(k, dueDay, salaryDay)) };
+      if (first && inst.extendedTo) { item.extendedTo = inst.extendedTo; if (inst.extendNote) item.note = inst.extendNote; }
+      carried.push(item);
+    }
+    first = false; k = nextCycleKey(k);
+  }
+  return { ...inst, carried, paidThisCycle: false, linkedTxId: undefined, extendedTo: undefined, extendNote: undefined, cycleKey: currentKey };
+}
+
+export type InstRowStatus = 'paid' | 'due' | 'dueToday' | 'overdue';
+export interface InstallmentPaymentRow {
+  key: string; instId: string; carriedId?: string; kind: 'current' | 'carried';
+  titleAr: string; titleEn: string; amount: number; providerId?: string;
+  dueDay: number; dueDate: Date; extendedTo?: Date; note?: string;
+  status: InstRowStatus; daysLate: number;
+}
+// Every installment payment that matters today: the current cycle's
+// payment (if a slot exists) and all carried ones. The current payment's
+// date uses the calendar-month rule of Item 1 (same as commitments).
+export function getInstallmentPaymentRows(installments: Installment[], today: Date = new Date()): InstallmentPaymentRow[] {
+  const t = startOfDay(today);
+  const rows: InstallmentPaymentRow[] = [];
+  const statusOf = (eff: Date, paid: boolean): InstRowStatus =>
+    paid ? 'paid' : eff < t ? 'overdue' : eff.getTime() === t.getTime() ? 'dueToday' : 'due';
+  for (const i of installments) {
+    if (!i.dueDate) continue;
+    const dueDay = Math.min(Math.max(parseInt(i.dueDate, 10) || 1, 1), 31);
+    const carried = Array.isArray(i.carried) ? i.carried : [];
+    for (const c of carried) {
+      const due = parseIso(c.dueDate); const ext = c.extendedTo ? parseIso(c.extendedTo) : undefined;
+      const eff = ext || due; const st = statusOf(eff, false);
+      rows.push({ key: c.id, instId: i.id, carriedId: c.id, kind: 'carried', titleAr: i.titleAr, titleEn: i.titleEn,
+        amount: i.monthlyPayment, providerId: i.providerId, dueDay, dueDate: due, extendedTo: ext, note: c.note,
+        status: st, daysLate: st === 'overdue' ? dayDiff(eff, t) : 0 });
+    }
+    const hasSlot = i.remainingPayments > carried.length || (i.paidThisCycle && i.remainingPayments >= carried.length);
+    if (i.remainingPayments <= 0 && !i.paidThisCycle) continue;
+    if (!hasSlot) continue;
+    const due = new Date(t.getFullYear(), t.getMonth(), Math.min(dueDay, dim(t.getFullYear(), t.getMonth())));
+    const ext = !i.paidThisCycle && i.extendedTo ? parseIso(i.extendedTo) : undefined;
+    const eff = ext || due; const st = statusOf(eff, !!i.paidThisCycle);
+    if (i.remainingPayments <= 0 && st !== 'paid') continue;
+    rows.push({ key: `cur-${i.id}`, instId: i.id, kind: 'current', titleAr: i.titleAr, titleEn: i.titleEn,
+      amount: i.monthlyPayment, providerId: i.providerId, dueDay, dueDate: due, extendedTo: ext, note: ext ? i.extendNote : undefined,
+      status: st, daysLate: st === 'overdue' ? dayDiff(eff, t) : 0 });
+  }
+  return rows;
+}
+
+// Arabic counting agreement for "N days late".
+export function formatDaysLate(n: number, lang: AppLanguage): string {
+  if (lang !== 'ar') return n === 1 ? '1 day overdue' : `${n} days overdue`;
+  if (n === 1) return 'متأخر يوماً واحداً';
+  if (n === 2) return 'متأخر يومين';
+  if (n >= 3 && n <= 10) return `متأخر ${n} أيام`;
+  return `متأخر ${n} يوماً`;
 }
 
 /**
