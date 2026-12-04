@@ -34,7 +34,7 @@ export function formatMoney(amount: number, lang: AppLanguage, currencyCode: str
   return `${formattedNumber} ${symbol}`;
 }
 
-import { Transaction, SavingBox, Commitment, FamilyMember, Installment, CarriedPayment, PaidCarriedRecord, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
+import { Transaction, SavingBox, Commitment, CarriedCommitment, PaidCarriedCommitment, DismissedCarriedCommitment, FamilyMember, Installment, CarriedPayment, PaidCarriedRecord, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
 
 /**
  * Sums the `amount` field across a list of items (transactions, commitments,
@@ -227,7 +227,7 @@ export function dueDateInCycle(k: string, dueDay: number, salaryDay: number): Da
 // payment. A slot exists only while remainingPayments > carried.length,
 // so the plan can never grow past its real number of payments.
 export function rollInstallmentToCycle(
-  inst: Installment, fallbackKey: string, currentKey: string, salaryDay: number
+  inst: Installment, fallbackKey: string, currentKey: string, salaryDay: number, carry: boolean = true
 ): Installment {
   const from = inst.cycleKey || fallbackKey;
   if (!from || from === currentKey || !parseCycleKey(from) || !parseCycleKey(currentKey)) {
@@ -237,7 +237,8 @@ export function rollInstallmentToCycle(
   // cycle' once a new cycle starts (it is never due again).
   if (inst.remainingPayments <= 0) return { ...inst, paidThisCycle: false, linkedTxId: undefined, cycleKey: currentKey };
   // Installments without a payment day keep the old behaviour (no carry).
-  if (!inst.dueDate) {
+  // `carry = false` (the roll was caused by editing the salary day) also keeps the plain reset.
+  if (!inst.dueDate || !carry) {
     return { ...inst, paidThisCycle: false, linkedTxId: undefined, cycleKey: currentKey };
   }
   const dueDay = Math.min(Math.max(parseInt(inst.dueDate, 10) || 1, 1), 31);
@@ -570,8 +571,10 @@ export function getPersonaInsight(
     case 'persona-4': {
       // Debt & Commitments — aggressive repayment first.
       const unpaid = commitments.filter(c => !c.paid && c.active !== false);
-      const unpaidTotal = sumAmounts(unpaid);
-      if (unpaid.length === 0) {
+      // Item 2d (lab): overdue (carried) payments are unpaid commitments too.
+      const carriedCount = commitments.reduce((n, c) => n + (Array.isArray(c.carried) ? c.carried.length : 0), 0);
+      const unpaidTotal = sumAmounts(unpaid) + sumCarriedCommitments(commitments);
+      if (unpaid.length + carriedCount === 0) {
         return {
           titleAr: 'لا التزامات معلّقة',
           titleEn: 'No Pending Commitments',
@@ -583,8 +586,8 @@ export function getPersonaInsight(
       return {
         titleAr: 'سدّد التزاماتك أولاً',
         titleEn: 'Pay Commitments First',
-        bodyAr: `لديك ${unpaid.length} التزامات غير مسددة بقيمة ${formatMoney(unpaidTotal, 'ar')}. حسب نمطك، هذه أولوية قبل أي صرف كمالي.`,
-        bodyEn: `You have ${unpaid.length} unpaid commitments totaling ${formatMoney(unpaidTotal, 'en')}. Per your persona, settle these before discretionary spending.`,
+        bodyAr: `لديك ${unpaid.length + carriedCount} التزامات غير مسددة بقيمة ${formatMoney(unpaidTotal, 'ar')}. حسب نمطك، هذه أولوية قبل أي صرف كمالي.`,
+        bodyEn: `You have ${unpaid.length + carriedCount} unpaid commitments totaling ${formatMoney(unpaidTotal, 'en')}. Per your persona, settle these before discretionary spending.`,
         tone: 'warning'
       };
     }
@@ -976,4 +979,157 @@ export function cancelInstallmentExtension(inst: Installment, carriedId?: string
     return { ...inst, carried: (Array.isArray(inst.carried) ? inst.carried : []).map(c => c.id === carriedId ? { ...c, extendedTo: undefined, note: undefined } : c) };
   }
   return { ...inst, extendedTo: undefined, extendNote: undefined };
+}
+
+
+// ---------------------------------------------------------------------------
+// Item 2d (lab): overdue commitments never vanish, and stay reserved.
+// Same engine as installments (Item 2): an unpaid commitment at the start of
+// a new salary cycle becomes a carried payment instead of being silently
+// reset. Unlike installments, carried commitments are RESERVED from the
+// salary (they lower the daily number) until paid or dismissed.
+// Pure functions so they can be simulated against the real code.
+// ---------------------------------------------------------------------------
+
+// The salary-cycle key ("year-zeroBasedMonth") that contains `today`.
+// Identical to the inline function the cycle-roll effect in App.tsx used.
+export function getCycleKey(salaryDay: number, today: Date = new Date()): string {
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  const day = today.getDate();
+  const effectiveSalaryDay = Math.min(salaryDay, dim(year, month));
+  if (day >= effectiveSalaryDay) return `${year}-${month}`;
+  const prevMonth = month === 0 ? 11 : month - 1;
+  const prevYear = month === 0 ? year - 1 : year;
+  return `${prevYear}-${prevMonth}`;
+}
+
+// Start-of-cycle roll for ONE commitment. Replaces the old blanket
+// "paid = false" reset. Idempotent through c.cycleKey. For each cycle from the
+// commitment's own cycle up to (not including) the current one, an unpaid
+// payment becomes a carried overdue payment (once per cycle; never again for a
+// cycle already carried, paid or dismissed). `carry = false` keeps the old
+// plain reset (used when the roll was caused by editing the salary day, not
+// by time passing, so a settings change can never invent debts).
+export function rollCommitmentToCycle(
+  c: Commitment, fallbackKey: string, currentKey: string, salaryDay: number, carry: boolean = true
+): Commitment {
+  const from = c.cycleKey || fallbackKey;
+  if (!from || from === currentKey || !parseCycleKey(from) || !parseCycleKey(currentKey)) {
+    return c.cycleKey === currentKey ? c : { ...c, cycleKey: currentKey };
+  }
+  const carried: CarriedCommitment[] = Array.isArray(c.carried) ? [...c.carried] : [];
+  if (carry && c.active !== false) {
+    const dueDay = Math.min(Math.max(parseInt(c.dueDate, 10) || 1, 1), 31);
+    const paidRecs = Array.isArray(c.paidCarried) ? c.paidCarried : [];
+    const dismissed = Array.isArray(c.dismissedCarried) ? c.dismissedCarried : [];
+    let k = from; let first = true; let guard = 0;
+    while (k !== currentKey && guard++ < 120) {
+      const unpaid = first ? !c.paid : true;
+      const known = carried.some(x => x.cycleKey === k)
+        || paidRecs.some(x => x.carried.cycleKey === k)
+        || dismissed.some(x => x.carried.cycleKey === k);
+      if (unpaid && !known) {
+        carried.push({ id: `cc-${c.id}-${k}`, cycleKey: k, dueDate: isoDate(dueDateInCycle(k, dueDay, salaryDay)), amount: c.amount });
+      }
+      first = false; k = nextCycleKey(k);
+    }
+  }
+  return { ...c, carried, paid: false, linkedTxId: undefined, cycleKey: currentKey };
+}
+
+// Total carried (overdue) commitment amounts. Reserved from the salary no
+// matter whether the commitment itself is active (deactivating it does not
+// erase what is already owed).
+export function sumCarriedCommitments(commitments: Commitment[]): number {
+  let total = 0;
+  for (const c of commitments) {
+    if (Array.isArray(c.carried)) for (const x of c.carried) total += x.amount;
+  }
+  return Math.round(total * 100) / 100;
+}
+
+export interface CommitmentCarriedRow {
+  key: string; commId: string; carriedId: string;
+  titleAr: string; titleEn: string; amount: number;
+  dueDate: Date; extendedTo?: Date; note?: string;
+  status: InstRowStatus; daysLate: number;
+}
+// Every carried commitment payment, with its status today.
+export function getCommitmentCarriedRows(commitments: Commitment[], today: Date = new Date()): CommitmentCarriedRow[] {
+  const t = startOfDay(today);
+  const rows: CommitmentCarriedRow[] = [];
+  for (const c of commitments) {
+    if (!Array.isArray(c.carried)) continue;
+    for (const x of c.carried) {
+      const due = parseIso(x.dueDate);
+      const ext = x.extendedTo ? parseIso(x.extendedTo) : undefined;
+      const eff = ext || due;
+      const status: InstRowStatus = eff < t ? 'overdue' : eff.getTime() === t.getTime() ? 'dueToday' : 'due';
+      rows.push({
+        key: x.id, commId: c.id, carriedId: x.id, titleAr: c.titleAr, titleEn: c.titleEn, amount: x.amount,
+        dueDate: due, extendedTo: ext, note: x.note, status, daysLate: status === 'overdue' ? dayDiff(eff, t) : 0,
+      });
+    }
+  }
+  return rows.sort((a, b) => (a.extendedTo || a.dueDate).getTime() - (b.extendedTo || b.dueDate).getTime());
+}
+
+// Record a carried commitment payment as paid (the caller creates the
+// transaction `txId`). Remembered in paidCarried so it can be undone.
+export function payCarriedCommitment(c: Commitment, carriedId: string, txId: string, paidOn: string): Commitment | null {
+  const list = Array.isArray(c.carried) ? c.carried : [];
+  const x = list.find(i => i.id === carriedId);
+  if (!x) return null;
+  const rec: PaidCarriedCommitment = { carried: x, txId, paidOn };
+  return {
+    ...c,
+    carried: list.filter(i => i.id !== carriedId),
+    paidCarried: [rec, ...(Array.isArray(c.paidCarried) ? c.paidCarried : [])].slice(0, 6),
+  };
+}
+
+export type UndoCarriedCommitmentResult = { comm: Commitment; txId: string } | { error: 'missing' };
+
+// Undo a recorded late payment: it returns to "overdue" with its original
+// date, amount, extension and note; the caller deletes the transaction.
+export function undoPaidCarriedCommitment(c: Commitment, carriedId: string): UndoCarriedCommitmentResult {
+  const recs = Array.isArray(c.paidCarried) ? c.paidCarried : [];
+  const rec = recs.find(r => r.carried.id === carriedId);
+  if (!rec) return { error: 'missing' };
+  const carried = Array.isArray(c.carried) ? [...c.carried] : [];
+  if (!carried.some(x => x.id === rec.carried.id)) carried.push(rec.carried);
+  carried.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  return { comm: { ...c, carried, paidCarried: recs.filter(r => r.carried.id !== carriedId) }, txId: rec.txId };
+}
+
+// "No longer due" (already paid earlier, or the commitment was cancelled):
+// no transaction, and the amount stops being reserved. Recoverable.
+export function dismissCarriedCommitment(c: Commitment, carriedId: string, dismissedOn: string): Commitment | null {
+  const list = Array.isArray(c.carried) ? c.carried : [];
+  const x = list.find(i => i.id === carriedId);
+  if (!x) return null;
+  const rec: DismissedCarriedCommitment = { carried: x, dismissedOn };
+  return {
+    ...c,
+    carried: list.filter(i => i.id !== carriedId),
+    dismissedCarried: [rec, ...(Array.isArray(c.dismissedCarried) ? c.dismissedCarried : [])].slice(0, 6),
+  };
+}
+
+export function restoreDismissedCarriedCommitment(c: Commitment, carriedId: string): Commitment | null {
+  const recs = Array.isArray(c.dismissedCarried) ? c.dismissedCarried : [];
+  const rec = recs.find(r => r.carried.id === carriedId);
+  if (!rec) return null;
+  const carried = Array.isArray(c.carried) ? [...c.carried] : [];
+  if (!carried.some(x => x.id === rec.carried.id)) carried.push(rec.carried);
+  carried.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  return { ...c, carried, dismissedCarried: recs.filter(r => r.carried.id !== carriedId) };
+}
+
+export function extendCarriedCommitment(c: Commitment, carriedId: string, extendedTo: string, note?: string): Commitment {
+  return { ...c, carried: (Array.isArray(c.carried) ? c.carried : []).map(x => x.id === carriedId ? { ...x, extendedTo, note } : x) };
+}
+export function cancelCarriedCommitmentExtension(c: Commitment, carriedId: string): Commitment {
+  return { ...c, carried: (Array.isArray(c.carried) ? c.carried : []).map(x => x.id === carriedId ? { ...x, extendedTo: undefined, note: undefined } : x) };
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Smartphone, 
   Globe, 
@@ -54,7 +54,7 @@ import {
   INITIAL_GOALS,
   INITIAL_FAMILY_MEMBERS
 } from './mockData';
-import { formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, todayLocalISO , rollInstallmentToCycle } from './utils';
+import { formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, todayLocalISO , rollInstallmentToCycle, rollCommitmentToCycle, getCycleKey, sumCarriedCommitments } from './utils';
 import { loadAppState, saveAppState, saveConflictBackup } from './storage';
 import { KEY_APP_STATE, KEY_DEMO_NOTICE_SEEN, KEY_TOUR_SEEN } from './storageKeys';
 import { supabase } from './supabaseClient';
@@ -447,31 +447,24 @@ export default function App() {
     return () => clearInterval(interval);
   }, [salaryDay]);
 
-  // Auto-reset commitments' paid status at the start of each new salary cycle
+  // Item 2d (lab): remembers the salary day the roll effect last saw, so a
+  // roll caused by EDITING the salary day (not by time passing) never turns
+  // unpaid items into carried debts.
+  const prevSalaryDayRef = useRef<number | null>(null);
+
+  // Start-of-cycle roll for commitments and installments.
   useEffect(() => {
-    const getCurrentCycleKey = (): string => {
-      const today = new Date();
-      const year = today.getFullYear();
-      const month = today.getMonth();
-      const day = today.getDate();
-      const daysInThisMonth = new Date(year, month + 1, 0).getDate();
-      const effectiveSalaryDay = Math.min(salaryDay, daysInThisMonth);
-
-      if (day >= effectiveSalaryDay) {
-        return `${year}-${month}`;
-      }
-      const prevMonth = month === 0 ? 11 : month - 1;
-      const prevYear = month === 0 ? year - 1 : year;
-      return `${prevYear}-${prevMonth}`;
-    };
-
-    const currentCycleKey = getCurrentCycleKey();
+    const currentCycleKey = getCycleKey(salaryDay);
+    const salaryDayEdited = prevSalaryDayRef.current !== null && prevSalaryDayRef.current !== salaryDay;
+    prevSalaryDayRef.current = salaryDay;
 
     if (lastResetCycleKey && lastResetCycleKey !== currentCycleKey) {
       // A new salary cycle has begun since the last check — reset all commitments to unpaid.
       // Also clear linkedTxId: the past transaction stays in history (it was a real payment),
       // but the link must be cleared so the commitment can create a fresh transaction this cycle.
-      setCommitments(prev => prev.map(c => ({ ...c, paid: false, linkedTxId: undefined })));
+      // Item 2d (lab): an unpaid commitment is carried over (and stays reserved)
+      // instead of silently resetting. After a salary-day edit: plain reset only.
+      setCommitments(prev => prev.map(c => rollCommitmentToCycle(c, lastResetCycleKey, currentCycleKey, salaryDay, !salaryDayEdited)));
       // Same reset for installments — but ONLY for plans that still have remaining payments.
       // A fully paid-off installment (remainingPayments === 0) must stay completed forever,
       // never re-appear as due again.
@@ -481,20 +474,24 @@ export default function App() {
       // Idempotent via each installment's cycleKey. Installments without a
       // payment day keep the old reset.
       const prevKey = lastResetCycleKey;
-      setInstallments(prev => prev.map(inst => rollInstallmentToCycle(inst, prevKey, currentCycleKey, salaryDay)));
+      setInstallments(prev => prev.map(inst => rollInstallmentToCycle(inst, prevKey, currentCycleKey, salaryDay, !salaryDayEdited)));
     }
 
     if (lastResetCycleKey !== currentCycleKey) {
       setLastResetCycleKey(currentCycleKey);
     }
-  }, [salaryDay]);
+    // daysToSalary changes at midnight, so a tab left open across the start of a
+    // new cycle rolls too (no-op whenever the stored cycle key already matches).
+  }, [salaryDay, daysToSalary]);
 
   // Recalculate Available Today based on Salary, Commitments, Goals, and Spent This Month
   useEffect(() => {
     // 1. Calculate unpaid active commitments sum
+    // Item 2d (lab): overdue (carried) commitments are still owed, so they stay
+    // reserved from the salary exactly like this cycle's unpaid ones.
     const unpaidCommitmentsSum = sumAmounts(
       commitments.filter(c => c.active !== false && !c.paid)
-    );
+    ) + sumCarriedCommitments(commitments);
 
     // 2. Goals now have no monthly reserves (removed monthlyContribution)
     // Savings happen only via manual "deposit" button clicks
@@ -583,7 +580,14 @@ export default function App() {
     const freezeBasisIsStale =
       lastDailyCalcDate === todayKey && frozenWithSalary !== debouncedSalaryForFreeze;
 
-    if ((lastDailyCalcDate !== todayKey || freezeBasisIsStale) && debouncedSalaryForFreeze > 0) {
+    // Item 2d (lab): on the first open of a new salary cycle this effect runs once
+    // BEFORE the cycle-roll effect's changes have landed, i.e. with last cycle's
+    // paid flags. Freezing today's ceiling from that stale data would keep a wrong
+    // number for the whole day, so the freeze waits until the roll has applied
+    // (the roll updates commitments/lastResetCycleKey, which re-runs this effect).
+    const rollPending = !!lastResetCycleKey && lastResetCycleKey !== getCycleKey(salaryDay);
+
+    if ((lastDailyCalcDate !== todayKey || freezeBasisIsStale) && debouncedSalaryForFreeze > 0 && !rollPending) {
       const freshDailyAmount = Math.max(0, debouncedLeftPoolBeforeToday / divisor);
       setTodaysSafeAmount(parseFloat(freshDailyAmount.toFixed(2)));
       setLastDailyCalcDate(todayKey);
@@ -607,10 +611,10 @@ export default function App() {
     // sums to `availableToday` instead of recomputing a different formula.
     setTodaysDailyBaseForBreakdown(parseFloat(currentDailyBase.toFixed(2)));
     setSpentTodayForBreakdown(parseFloat(spentToday.toFixed(2)));
-  }, [userSalary, debouncedSalaryForFreeze, commitments, goals, transactions, daysToSalary]);
+  }, [userSalary, debouncedSalaryForFreeze, commitments, goals, transactions, daysToSalary, lastResetCycleKey]);
 
   // Helper sums for dashboard
-  const upcomingSum = commitments.filter(c => !c.paid).reduce((sum, c) => sum + c.amount, 0);
+  const upcomingSum = commitments.filter(c => !c.paid).reduce((sum, c) => sum + c.amount, 0) + sumCarriedCommitments(commitments);
   const paidSum = commitments.filter(c => c.paid).reduce((sum, c) => sum + c.amount, 0);
 
   // Quick Simulation Action - Add Expense
@@ -1021,6 +1025,7 @@ export default function App() {
                   salaryDay={salaryDay}
                   setSalaryDay={setSalaryDay}
                   setTransactions={setTransactions}
+                  currency={currency}
                 />
               )}
 
@@ -1054,7 +1059,7 @@ export default function App() {
                         .map(b => b.id)
                         .sort()
                         .join(',');
-                      const hasUnpaidNow = commitments.some(c => !c.paid);
+                      const hasUnpaidNow = commitments.some(c => !c.paid || (c.carried && c.carried.length > 0));
                       setLastSeenAlertState(`${overBudgetIdsNow}|${hasUnpaidNow}`);
                       setShowNotifications(true);
                     } else {
@@ -1151,7 +1156,7 @@ export default function App() {
                 .filter(b => (b.spent / b.limit) > 0.70)
                 .sort((a, b) => (b.spent / b.limit) - (a.spent / a.limit));
               const hasLeak = overBudgetBoxes.length > 0;
-              const firstUnpaid = commitments.find(c => !c.paid);
+              const firstUnpaid = commitments.find(c => !c.paid) || commitments.find(c => c.carried && c.carried.length > 0); // Item 2d (lab): overdue payments are not 'settled'
               const firstGoal = goals[0];
               const mainBox = computeLiveSpent(savingBoxes, transactions, salaryDay)[0];
 

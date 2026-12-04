@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { AppLanguage, ScreenId, Commitment, FinancialPersona } from '../types';
 import { FINANCIAL_PERSONAS, PERSONA_ACCENT } from '../mockData';
-import { resolveCommitmentPaidDate, parseAmountInput, lenientAmount } from '../utils';
+import { resolveCommitmentPaidDate, parseAmountInput, lenientAmount, formatMoney } from '../utils';
 
 // H14 fix: for a brand-new user `commitments` starts as [] (App.tsx), so the
 // "Commitments Setup Checklist" screen below (the final, MANDATORY onboarding
@@ -53,6 +53,7 @@ interface FinancialSetupProps {
   salaryDay: number;
   setSalaryDay: (day: number) => void;
   setTransactions: React.Dispatch<React.SetStateAction<any[]>>;
+  currency?: string; // Item 2d (lab): only used to format the overdue-delete warning
 }
 
 export const FinancialSetup: React.FC<FinancialSetupProps> = ({
@@ -70,6 +71,7 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
   salaryDay,
   setSalaryDay,
   setTransactions,
+  currency = 'SAR',
 }) => {
   const isAr = lang === 'ar';
   
@@ -95,6 +97,8 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
   // editing too — same form, same validation, just updates in place instead
   // of appending a new row when this is set.
   const [editingCommitmentId, setEditingCommitmentId] = useState<string | null>(null);
+  // Item 2d (lab): the commitment whose delete is waiting for confirmation (it has overdue payments).
+  const [confirmDeleteCommId, setConfirmDeleteCommId] = useState<string | null>(null);
 
   // Bug fix (#5): clearing a number input on focus by setting the bound
   // state to 0 doesn't actually show an empty field — React immediately
@@ -533,8 +537,8 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
 
           <div className="flex flex-col gap-2 pr-1">
             {commitments.map((comm) => (
+              <React.Fragment key={comm.id}>
               <div 
-                key={comm.id}
                 onClick={() => handleToggleCommitment(comm.id)}
                 className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition-all ${
                   comm.paid 
@@ -622,6 +626,13 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      // Item 2d (lab): a commitment with overdue (carried) payments asks first,
+                      // because deleting it also drops those payments (and their reserve).
+                      if (comm.carried && comm.carried.length > 0 && confirmDeleteCommId !== comm.id) {
+                        setConfirmDeleteCommId(comm.id);
+                        return;
+                      }
+                      setConfirmDeleteCommId(null);
                       // Bug fix (#4): deleting a commitment only removed it
                       // from the commitments list — if it had already been
                       // marked paid (has a linkedTxId), the transaction it
@@ -641,6 +652,7 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
                         setShowAddCustom(false);
                       }
                     }}
+                    id={`del-${comm.id}`}
                     aria-label={isAr ? `حذف التزام: ${comm.titleAr}` : `Delete commitment: ${comm.titleEn}`}
                     className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-rose-400 rounded-lg hover:bg-rose-500/10 transition-colors"
                     title={isAr ? "حذف" : "Delete"}
@@ -649,6 +661,34 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
                   </button>
                 </div>
               </div>
+              {/* Item 2d (lab): deleting a commitment that still has overdue payments
+                  also drops them (and their reserve), so it asks first. */}
+              {confirmDeleteCommId === comm.id && comm.carried && comm.carried.length > 0 && (
+                <div className="p-3 rounded-xl border border-rose-900/50 bg-[#1a0808] flex flex-col gap-2" data-testid="delete-carried-confirm">
+                  <p className="text-[11px] text-slate-100 leading-relaxed" data-testid="delete-carried-text">
+                    {(() => {
+                      const total = comm.carried!.reduce((a, x) => a + x.amount, 0);
+                      const money = formatMoney(total, lang, currency);
+                      return isAr
+                        ? (comm.carried!.length === 1
+                            ? `على هذا الالتزام دفعة متأخرة ${money}. حذفه يُسقطها أيضاً. متابعة؟`
+                            : `على هذا الالتزام ${comm.carried!.length} دفعات متأخرة بمجموع ${money}. حذفه يُسقطها أيضاً. متابعة؟`)
+                        : `This commitment has ${comm.carried!.length === 1 ? 'an overdue payment' : comm.carried!.length + ' overdue payments'} of ${money}. Deleting it drops ${comm.carried!.length === 1 ? 'it' : 'them'} too. Continue?`;
+                    })()}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button type="button" data-testid="delete-carried-yes" onClick={() => document.getElementById(`del-${comm.id}`)?.click()}
+                      className="py-2 bg-rose-500 text-white text-xs font-bold rounded-xl">
+                      {isAr ? 'نعم، احذف' : 'Yes, delete'}
+                    </button>
+                    <button type="button" data-testid="delete-carried-no" onClick={() => setConfirmDeleteCommId(null)}
+                      className="py-2 bg-[#020d0a] border border-emerald-950 text-slate-300 text-xs font-bold rounded-xl">
+                      {isAr ? 'إبقاء' : 'Keep'}
+                    </button>
+                  </div>
+                </div>
+              )}
+              </React.Fragment>
             ))}
           </div>
 

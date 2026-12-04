@@ -43,8 +43,8 @@ import {
   LinkedBankAccount,
   KidsCard
 } from '../types';
-import type { InstallmentPaymentRow } from '../utils';
-import { formatMoney, payCarriedPayment, undoCarriedPayment, cancelInstallmentExtension, parseIso, nextInstallmentDue, formatDayMonth, parseDueDayInput, getInstallmentPaymentRows, formatDaysLate, isoDate, getCycleBounds, sumAmounts, getBnplGuardianStatus, projectBnplRatio, getZakatEstimate, computeEqualSplit, getTotalOwedToUser, buildSplitShareText, createDemoLinkedAccount, getLinkedAccountsTotal, createDemoKidsCard, todayLocalISO, isValidBackupShape, sortCommitmentsByDueProximity, resolveCommitmentPaidDate } from '../utils';
+import type { InstallmentPaymentRow, CommitmentCarriedRow } from '../utils';
+import { formatMoney, payCarriedPayment, undoCarriedPayment, cancelInstallmentExtension, parseIso, nextInstallmentDue, formatDayMonth, parseDueDayInput, getInstallmentPaymentRows, formatDaysLate, isoDate, getCycleBounds, sumAmounts, getBnplGuardianStatus, projectBnplRatio, getZakatEstimate, computeEqualSplit, getTotalOwedToUser, buildSplitShareText, createDemoLinkedAccount, getLinkedAccountsTotal, createDemoKidsCard, todayLocalISO, isValidBackupShape, sortCommitmentsByDueProximity, resolveCommitmentPaidDate, getCommitmentCarriedRows, payCarriedCommitment, undoPaidCarriedCommitment, dismissCarriedCommitment, restoreDismissedCarriedCommitment, extendCarriedCommitment, cancelCarriedCommitmentExtension } from '../utils';
 import { CURRENCIES, getCurrency } from '../currencies';
 import { getProvidersForCurrency, getProvider } from '../bnplProviders';
 import { supabase } from '../supabaseClient';
@@ -844,7 +844,9 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
   };
 
   // Item 2c (lab): toast after paying / undoing a late payment.
-  type LateToast = { kind: 'paid' | 'undone' | 'error'; instId: string; carriedId: string; title: string; amount: number } | null;
+  // Item 2d (lab): the same toast serves carried commitments (entity 'comm',
+  // instId then holds the commitment id) incl. "no longer due" and its undo.
+  type LateToast = { kind: 'paid' | 'undone' | 'error' | 'dismissed' | 'restored'; entity?: 'comm'; instId: string; carriedId: string; title: string; amount: number } | null;
   const [lateToast, setLateToast] = useState<LateToast>(null);
   useEffect(() => {
     if (!lateToast) return;
@@ -902,17 +904,95 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
           ? (isAr ? `سُجّل سداد ${showBalances ? formatMoney(lateToast.amount, lang, currency) : '•••'} — ${lateToast.title}` : `Payment of ${showBalances ? formatMoney(lateToast.amount, lang, currency) : '•••'} recorded — ${lateToast.title}`)
           : lateToast.kind === 'undone'
             ? (isAr ? 'أُلغي السداد وعادت الدفعة إلى «متأخر»' : 'Payment cancelled; the payment is overdue again')
-            : (isAr ? 'تعذّر التراجع لأن القسط عُدِّل بعد السداد. احذف العملية من «العمليات» وعدّل القسط يدوياً.' : 'Could not undo because the installment was edited after the payment. Delete the transaction from Transactions and adjust the installment manually.')}
+            : lateToast.kind === 'dismissed'
+              ? (isAr ? `سُجّل: لم يعد مستحقاً — ${lateToast.title}` : `Marked as no longer due — ${lateToast.title}`)
+              : lateToast.kind === 'restored'
+                ? (isAr ? 'أُلغي الإسقاط وعادت الدفعة إلى «متأخر»' : 'Reverted; the payment is overdue again')
+                : (isAr ? 'تعذّر التراجع لأن القسط عُدِّل بعد السداد. احذف العملية من «العمليات» وعدّل القسط يدوياً.' : 'Could not undo because the installment was edited after the payment. Delete the transaction from Transactions and adjust the installment manually.')}
       </span>
-      {lateToast.kind === 'paid' && (
+      {(lateToast.kind === 'paid' || lateToast.kind === 'dismissed') && (
         <button type="button" data-testid="late-toast-undo"
-          onClick={() => handleUndoCarried(lateToast.instId, lateToast.carriedId)}
+          onClick={() => lateToast.entity === 'comm'
+            ? (lateToast.kind === 'paid' ? handleUndoCarriedComm(lateToast.instId, lateToast.carriedId) : handleRestoreDismissedComm(lateToast.instId, lateToast.carriedId))
+            : handleUndoCarried(lateToast.instId, lateToast.carriedId)}
           className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-amber-500 text-[#030d0a] shrink-0">
           {isAr ? 'تراجع' : 'Undo'}
         </button>
       )}
     </div>
   ) : null;
+  // ---------------------------------------------------------------------
+  // Item 2d (lab): carried (overdue) commitments. Reserved from the salary
+  // until paid or marked "no longer due"; both can be undone.
+  // ---------------------------------------------------------------------
+  const [commUndoConfirm, setCommUndoConfirm] = useState<{ commId: string; carriedId: string; title: string; amount: number } | null>(null);
+  const [dismissConfirm, setDismissConfirm] = useState<string | null>(null); // carried id
+  // Paying a carried commitment is dated by the same rule as paying this
+  // cycle's commitment (resolveCommitmentPaidDate): the due day inside the
+  // CURRENT cycle, so the payment never consumes today's allowance and never
+  // creates phantom money. The real payment day is kept in paidCarried.
+  const handlePayCarriedComm = (commId: string, carriedId: string) => {
+    const target = commitments.find(c => c.id === commId);
+    const item = target && (target.carried || []).find(x => x.id === carriedId);
+    if (!target || !item) return;
+    const txId = `tx-commit-${commId}-${Date.now()}`;
+    const updated = payCarriedCommitment(target, carriedId, txId, todayLocalISO());
+    if (!updated) return;
+    const newTx = {
+      id: txId,
+      titleAr: `سداد التزام: ${target.titleAr}`,
+      titleEn: `Commitment Payment: ${target.titleEn}`,
+      categoryAr: 'التزامات',
+      categoryEn: 'Commitments',
+      amount: item.amount,
+      type: 'expense' as const,
+      date: resolveCommitmentPaidDate(target.dueDate, salaryDay),
+      icon: 'file-text',
+    };
+    setTransactions(prev => [newTx, ...prev]);
+    setCommitments(prev => prev.map(c => c.id === commId ? updated : c));
+    setLateToast({ kind: 'paid', entity: 'comm', instId: commId, carriedId, title: isAr ? target.titleAr : target.titleEn, amount: item.amount });
+  };
+  const handleUndoCarriedComm = (commId: string, carriedId: string) => {
+    const target = commitments.find(c => c.id === commId);
+    if (!target) return;
+    const rec = (target.paidCarried || []).find(r => r.carried.id === carriedId);
+    const res = undoPaidCarriedCommitment(target, carriedId);
+    if ('error' in res) return;
+    setTransactions(prev => prev.filter(t => t.id !== res.txId));
+    setCommitments(prev => prev.map(c => c.id === commId ? res.comm : c));
+    setLateToast({ kind: 'undone', entity: 'comm', instId: commId, carriedId, title: isAr ? target.titleAr : target.titleEn, amount: rec ? rec.carried.amount : 0 });
+  };
+  const handleDismissCarriedComm = (commId: string, carriedId: string) => {
+    const target = commitments.find(c => c.id === commId);
+    const item = target && (target.carried || []).find(x => x.id === carriedId);
+    if (!target || !item) return;
+    const updated = dismissCarriedCommitment(target, carriedId, todayLocalISO());
+    if (!updated) return;
+    setCommitments(prev => prev.map(c => c.id === commId ? updated : c));
+    setDismissConfirm(null);
+    setLateToast({ kind: 'dismissed', entity: 'comm', instId: commId, carriedId, title: isAr ? target.titleAr : target.titleEn, amount: item.amount });
+  };
+  const handleRestoreDismissedComm = (commId: string, carriedId: string) => {
+    const target = commitments.find(c => c.id === commId);
+    if (!target) return;
+    const rec = (target.dismissedCarried || []).find(r => r.carried.id === carriedId);
+    const updated = restoreDismissedCarriedCommitment(target, carriedId);
+    if (!updated) return;
+    setCommitments(prev => prev.map(c => c.id === commId ? updated : c));
+    setLateToast({ kind: 'restored', entity: 'comm', instId: commId, carriedId, title: isAr ? target.titleAr : target.titleEn, amount: rec ? rec.carried.amount : 0 });
+  };
+  const handleSaveExtendComm = (row: CommitmentCarriedRow) => {
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(extendDate) || extendDate < isoDate(tomorrow)) return;
+    const note = extendNoteText.trim().slice(0, 120) || undefined;
+    setCommitments(prev => prev.map(c => c.id === row.commId ? extendCarriedCommitment(c, row.carriedId, extendDate, note) : c));
+    setExtendRowKey(null);
+  };
+  const handleCancelExtensionComm = (row: CommitmentCarriedRow) => {
+    setCommitments(prev => prev.map(c => c.id === row.commId ? cancelCarriedCommitmentExtension(c, row.carriedId) : c));
+  };
+
   const handlePayRow = (row: InstallmentPaymentRow) => {
     if (row.kind === 'carried' && row.carriedId) handlePayCarried(row.instId, row.carriedId);
     else handleToggleInstallment(row.instId);
@@ -1231,6 +1311,122 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
     const instRowsNotOverdue = instRows.filter(r => r.status !== 'overdue').sort(byDate);
     const instOverdueTotal = instRowsOverdue.reduce((a, r) => a + r.amount, 0);
     const tomorrowIso = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return isoDate(d); })();
+    // Item 2d (lab): carried commitment payments (reserved from the salary).
+    const commCarriedRows = getCommitmentCarriedRows(commitments);
+    const commRowsOverdue = commCarriedRows.filter(r => r.status === 'overdue');
+    const commRowsNotOverdue = commCarriedRows.filter(r => r.status !== 'overdue');
+    const commOverdueTotal = commRowsOverdue.reduce((a, r) => a + r.amount, 0);
+    const overdueTotalAll = instOverdueTotal + commOverdueTotal;
+    const paidLateComm = commitments
+      .flatMap(c => (c.paidCarried || []).map(r => ({ c, r })))
+      .sort((a, b) => b.r.paidOn.localeCompare(a.r.paidOn));
+    const dismissedComm = commitments
+      .flatMap(c => (c.dismissedCarried || []).map(r => ({ c, r })))
+      .sort((a, b) => b.r.dismissedOn.localeCompare(a.r.dismissedOn));
+    const renderCommRow = (r: CommitmentCarriedRow, inOverdue: boolean) => {
+      const title = isAr ? r.titleAr : r.titleEn;
+      const money = showBalances ? formatMoney(r.amount, lang, currency) : '•••';
+      return (
+        <div
+          key={r.key}
+          data-testid={inOverdue ? 'coverdue-row' : 'ccarried-row'}
+          className={`w-full p-4 rounded-2xl border flex flex-col gap-2 ${inOverdue ? 'bg-[#1a0808] border-rose-900/50' : 'bg-[#051613] border-emerald-900/40'}`}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              {inOverdue ? (
+                <h4 className="text-xs font-bold text-slate-100" data-testid="coverdue-line">
+                  {`${title} — ${formatDaysLate(r.daysLate, lang)} · ${money}`}
+                </h4>
+              ) : (
+                <h4 className="text-xs font-bold text-slate-100">{title}</h4>
+              )}
+              <span className="text-[10px] text-slate-400 block" data-testid="ccarried-sub">
+                {isAr ? `التزام — دفعة ${formatDayMonth(r.dueDate, lang)}` : `Commitment — ${formatDayMonth(r.dueDate, lang)} payment`}
+              </span>
+              {r.extendedTo && (
+                <span className="text-[10px] text-amber-400 font-bold block" data-testid="cextended-line">
+                  {isAr ? `مُدِّد إلى ${formatDayMonth(r.extendedTo, lang)}` : `Extended to ${formatDayMonth(r.extendedTo, lang)}`}
+                </span>
+              )}
+              {r.note && <span className="text-[10px] text-slate-500 block">{r.note}</span>}
+              <span className="text-[10px] text-slate-500 block mt-1" data-testid="ccarried-hint">
+                {isAr ? 'سدّدته في الشهر الماضي؟ اضغط «لم يعد مستحقاً».' : 'Already paid it last month? Tap "No longer due".'}
+              </span>
+            </div>
+            {!inOverdue && (
+              <div className="text-right">
+                <div className="text-xs font-mono font-bold text-white">{money}</div>
+                <span className="text-[8px] px-1.5 py-0.5 rounded font-bold bg-amber-500/10 text-amber-500">{isAr ? 'مستحق' : 'Due'}</span>
+              </div>
+            )}
+          </div>
+          {extendRowKey !== r.key && dismissConfirm !== r.carriedId && (
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" data-testid="crow-pay" onClick={() => handlePayCarriedComm(r.commId, r.carriedId)}
+                className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-amber-500 text-[#030d0a]">
+                {isAr ? 'سجّل الدفع' : 'Record payment'}
+              </button>
+              <button type="button" data-testid="crow-dismiss" onClick={() => setDismissConfirm(r.carriedId)}
+                className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-slate-200 text-[#030d0a]">
+                {isAr ? 'لم يعد مستحقاً' : 'No longer due'}
+              </button>
+              <button type="button" data-testid="crow-extend"
+                onClick={() => { setExtendRowKey(r.key); setExtendDate(r.extendedTo ? isoDate(r.extendedTo) : ''); setExtendNoteText(r.note || ''); }}
+                className="text-[11px] font-bold px-3 py-1.5 rounded-xl border border-amber-500/40 text-amber-400">
+                {isAr ? 'مدّدت الموعد' : 'Due date extended'}
+              </button>
+              {r.extendedTo && (
+                <button type="button" data-testid="crow-cancel-extend" onClick={() => handleCancelExtensionComm(r)}
+                  className="text-[11px] font-bold px-3 py-1.5 rounded-xl border border-slate-600/60 text-slate-300">
+                  {isAr ? 'إلغاء التمديد' : 'Cancel extension'}
+                </button>
+              )}
+            </div>
+          )}
+          {dismissConfirm === r.carriedId && (
+            <div className="flex flex-col gap-2" data-testid="dismiss-confirm">
+              <p className="text-[11px] text-slate-200 leading-relaxed" data-testid="dismiss-confirm-text">
+                {isAr ? 'لن تُسجَّل عملية ولن يُحجز هذا المبلغ بعد الآن. اختر هذا إن كنت سدّدته سابقاً أو ألغيت الالتزام.' : 'No transaction will be recorded and this amount will no longer be reserved. Choose this if you already paid it earlier or cancelled the commitment.'}
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" data-testid="dismiss-confirm-yes" onClick={() => handleDismissCarriedComm(r.commId, r.carriedId)}
+                  className="py-2 bg-slate-200 text-[#030d0a] text-xs font-bold rounded-xl">
+                  {isAr ? 'نعم، لم يعد مستحقاً' : 'Yes, no longer due'}
+                </button>
+                <button type="button" data-testid="dismiss-confirm-no" onClick={() => setDismissConfirm(null)}
+                  className="py-2 bg-[#020d0a] border border-emerald-950 text-slate-300 text-xs font-bold rounded-xl">
+                  {isAr ? 'إبقاؤه' : 'Keep it'}
+                </button>
+              </div>
+            </div>
+          )}
+          {extendRowKey === r.key && (
+            <div className="flex flex-col gap-1.5" data-testid="cextend-form">
+              <span className="text-[9px] text-emerald-500/80 font-bold px-1">{isAr ? 'الموعد الجديد' : 'New due date'}</span>
+              <input type="date" data-testid="cextend-date" value={extendDate} min={tomorrowIso}
+                onChange={e => setExtendDate(e.target.value)}
+                className="bg-[#030d0a] border border-emerald-950 px-3 py-2 text-xs rounded-xl text-white" />
+              <input type="text" data-testid="cextend-note" value={extendNoteText} maxLength={120}
+                onChange={e => setExtendNoteText(e.target.value)}
+                placeholder={isAr ? 'ملاحظة (اختياري)' : 'Note (optional)'}
+                className="bg-[#030d0a] border border-emerald-950 px-3 py-2 text-xs rounded-xl text-white" />
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" data-testid="cextend-save" onClick={() => handleSaveExtendComm(r)}
+                  disabled={!extendDate || extendDate < tomorrowIso}
+                  className="py-2 bg-emerald-500 text-slate-950 text-xs font-bold rounded-xl disabled:opacity-40">
+                  {isAr ? 'حفظ' : 'Save'}
+                </button>
+                <button type="button" onClick={() => setExtendRowKey(null)}
+                  className="py-2 bg-[#020d0a] border border-emerald-950 text-slate-400 text-xs font-bold rounded-xl">
+                  {isAr ? 'إلغاء' : 'Cancel'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    };
     const renderInstRow = (r: InstallmentPaymentRow, inOverdue: boolean) => {
       const prov = r.providerId && r.providerId !== 'other' ? getProvider(r.providerId) : null;
       const provName = prov ? (isAr ? prov.nameAr : prov.nameEn) : '';
@@ -1338,11 +1534,12 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
         {/* Item 2 (lab): overdue installment payments — this month's that
             passed their date, and earlier months' that were never recorded.
             They stay here until recorded as paid or extended. */}
-        {instRowsOverdue.length > 0 && (
+        {(instRowsOverdue.length > 0 || commRowsOverdue.length > 0) && (
           <div className="mb-6 flex flex-col gap-3" data-testid="upcoming-overdue">
             <h3 className="text-sm font-bold text-rose-400" data-testid="overdue-heading">
-              {isAr ? `متأخر: ${showBalances ? formatMoney(instOverdueTotal, lang, currency) : '•••'}` : `Overdue: ${showBalances ? formatMoney(instOverdueTotal, lang, currency) : '•••'}`}
+              {isAr ? `متأخر: ${showBalances ? formatMoney(overdueTotalAll, lang, currency) : '•••'}` : `Overdue: ${showBalances ? formatMoney(overdueTotalAll, lang, currency) : '•••'}`}
             </h3>
+            {commRowsOverdue.map(r => renderCommRow(r, true))}
             {instRowsOverdue.map(r => renderInstRow(r, true))}
           </div>
         )}
@@ -1360,6 +1557,7 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
+            {commRowsNotOverdue.map(r => renderCommRow(r, false))}
             {/* H16 fix: the screen's own text promises "bills and installments due
                 within the next 30 days", but the list used to render `commitments`
                 in raw insertion order — never sorted by how soon each one is due.
@@ -1456,6 +1654,67 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
             >
               {isAr ? "إدارة الأقساط" : "Manage installments"}
             </button>
+          </div>
+        )}
+        {/* Item 2d (lab): late commitment payments that were recorded as paid
+            (can be undone) and ones marked "no longer due" (can be restored). */}
+        {paidLateComm.length > 0 && (
+          <div className="mt-6 flex flex-col gap-2" data-testid="cpaid-late-section">
+            <h3 className="text-sm font-bold text-white">{isAr ? 'دفعات متأخرة سُدِّدت' : 'Late payments recorded as paid'}</h3>
+            {paidLateComm.map(({ c, r }) => (
+              <div key={r.carried.id} className="p-3 rounded-xl border border-emerald-950 bg-[#051613] flex flex-col gap-2">
+                <span className="text-[11px] text-slate-200" data-testid="cpaid-late-text">
+                  {isAr
+                    ? `${c.titleAr} — دفعة ${formatDayMonth(parseIso(r.carried.dueDate), lang)} · سُدِّدت ${formatDayMonth(parseIso(r.paidOn), lang)} · ${showBalances ? formatMoney(r.carried.amount, lang, currency) : '•••'}`
+                    : `${c.titleEn} — ${formatDayMonth(parseIso(r.carried.dueDate), lang)} payment · paid ${formatDayMonth(parseIso(r.paidOn), lang)} · ${showBalances ? formatMoney(r.carried.amount, lang, currency) : '•••'}`}
+                </span>
+                {commUndoConfirm && commUndoConfirm.carriedId === r.carried.id ? (
+                  <div className="flex flex-col gap-2" data-testid="cundo-confirm">
+                    <p className="text-[11px] text-slate-200" data-testid="cundo-confirm-text">
+                      {isAr
+                        ? `سيُحذف سداد ${showBalances ? formatMoney(commUndoConfirm.amount, lang, currency) : '•••'} من «العمليات» وتعود الدفعة إلى «متأخر». متابعة؟`
+                        : `The ${showBalances ? formatMoney(commUndoConfirm.amount, lang, currency) : '•••'} payment will be removed from Transactions and the payment returns to Overdue. Continue?`}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button type="button" data-testid="cundo-confirm-yes"
+                        onClick={() => { handleUndoCarriedComm(commUndoConfirm.commId, commUndoConfirm.carriedId); setCommUndoConfirm(null); }}
+                        className="py-2 bg-amber-500 text-[#030d0a] text-xs font-bold rounded-xl">
+                        {isAr ? 'نعم، تراجع' : 'Yes, undo'}
+                      </button>
+                      <button type="button" data-testid="cundo-confirm-no" onClick={() => setCommUndoConfirm(null)}
+                        className="py-2 bg-[#020d0a] border border-emerald-950 text-slate-300 text-xs font-bold rounded-xl">
+                        {isAr ? 'إبقاء السداد' : 'Keep payment'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" data-testid="cpaid-late-undo"
+                    onClick={() => setCommUndoConfirm({ commId: c.id, carriedId: r.carried.id, title: isAr ? c.titleAr : c.titleEn, amount: r.carried.amount })}
+                    className="self-start text-[11px] font-bold px-3 py-1.5 rounded-xl border border-amber-500/40 text-amber-400">
+                    {isAr ? 'تراجع عن السداد' : 'Undo payment'}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        {dismissedComm.length > 0 && (
+          <div className="mt-6 flex flex-col gap-2" data-testid="cdismissed-section">
+            <h3 className="text-sm font-bold text-white">{isAr ? 'ألغيتها' : 'Dismissed'}</h3>
+            {dismissedComm.map(({ c, r }) => (
+              <div key={r.carried.id} className="p-3 rounded-xl border border-emerald-950 bg-[#051613] flex flex-col gap-2">
+                <span className="text-[11px] text-slate-200" data-testid="cdismissed-text">
+                  {isAr
+                    ? `${c.titleAr} — دفعة ${formatDayMonth(parseIso(r.carried.dueDate), lang)} · أُسقطت ${formatDayMonth(parseIso(r.dismissedOn), lang)} · ${showBalances ? formatMoney(r.carried.amount, lang, currency) : '•••'}`
+                    : `${c.titleEn} — ${formatDayMonth(parseIso(r.carried.dueDate), lang)} payment · dismissed ${formatDayMonth(parseIso(r.dismissedOn), lang)} · ${showBalances ? formatMoney(r.carried.amount, lang, currency) : '•••'}`}
+                </span>
+                <button type="button" data-testid="cdismissed-restore"
+                  onClick={() => handleRestoreDismissedComm(c.id, r.carried.id)}
+                  className="self-start text-[11px] font-bold px-3 py-1.5 rounded-xl border border-amber-500/40 text-amber-400">
+                  {isAr ? 'استرجاع' : 'Restore'}
+                </button>
+              </div>
+            ))}
           </div>
         )}
         <div className="h-24 shrink-0" />

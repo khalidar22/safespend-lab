@@ -68,6 +68,32 @@ export interface Commitment {
   active?: boolean;
   isExample?: boolean;
   linkedTxId?: string; // id of the transaction auto-created when this commitment was marked paid
+  // Item 2d (lab): an unpaid commitment is never silently reset at the start
+  // of a new salary cycle. Its unpaid payment is carried over (and stays
+  // reserved from the salary) until it is paid or dismissed. All optional,
+  // so saved data and old backups stay valid (no migration).
+  carried?: CarriedCommitment[];
+  paidCarried?: PaidCarriedCommitment[];          // last 6 late payments recorded as paid (undo)
+  dismissedCarried?: DismissedCarriedCommitment[]; // last 6 late payments marked "no longer due" (restore)
+  cycleKey?: string; // salary-cycle key this record's paid flag refers to (makes the roll idempotent)
+}
+
+export interface CarriedCommitment {
+  id: string;
+  cycleKey: string;      // cycle the payment belonged to
+  dueDate: string;       // ISO yyyy-mm-dd, the original due date
+  amount: number;        // amount on the day it was carried (later edits don't change it)
+  extendedTo?: string;   // ISO yyyy-mm-dd
+  note?: string;
+}
+export interface PaidCarriedCommitment {
+  carried: CarriedCommitment;
+  txId: string;
+  paidOn: string;        // ISO yyyy-mm-dd the payment was recorded
+}
+export interface DismissedCarriedCommitment {
+  carried: CarriedCommitment;
+  dismissedOn: string;   // ISO yyyy-mm-dd
 }
 
 export function formatMoney(amount: number, lang: 'ar' | 'en'): string {

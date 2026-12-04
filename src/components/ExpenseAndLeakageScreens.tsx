@@ -50,7 +50,7 @@ import {
   Search,
 } from 'lucide-react';
 import { AppLanguage, ScreenId, Transaction, SavingBox, Commitment, FinancialGoal } from '../types';
-import { parseAmountInput, formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, parseLocalDateOnly, todayLocalISO } from '../utils';
+import { parseAmountInput, formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, parseLocalDateOnly, todayLocalISO, sumCarriedCommitments } from '../utils';
 
 const EMOJI_SECTIONS: { ar: string; en: string; items: [string, string][] }[] = [
   { ar: 'طعام وشراب', en: 'Food & Drink', items: [
@@ -1423,6 +1423,8 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
     const unpaidCommitmentsSum = sumAmounts(
       (commitments || []).filter(c => c.active !== false && !c.paid)
     );
+    // Item 2d (lab): overdue commitments carried from earlier cycles are reserved too.
+    const carriedReservedSum = sumCarriedCommitments(commitments || []);
 
     // H15 fix: this card used to recompute a SEPARATE, simpler formula here
     // (whole month's spending divided by days remaining) that looked similar
@@ -1490,6 +1492,13 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
             <span className="text-slate-400">{isAr ? "الالتزامات المحجوزة (-)" : "Bills Locked (-)"}</span>
             <span className="font-bold font-mono text-amber-500">-{showBalances ? formatMoney(unpaidCommitmentsSum, lang, currency) : '•••'}</span>
           </div>
+
+          {carriedReservedSum > 0 && (
+            <div className="flex justify-between items-center py-1.5 border-b border-emerald-950/40" data-testid="carried-reserved-row">
+              <span className="text-slate-400">{isAr ? "التزامات متأخرة محجوزة (-)" : "Overdue Bills Locked (-)"}</span>
+              <span className="font-bold font-mono text-amber-500">-{showBalances ? formatMoney(carriedReservedSum, lang, currency) : '•••'}</span>
+            </div>
+          )}
 
           <div className="flex justify-between items-center py-1.5 border-b border-emerald-950/40">
             <span className="text-slate-400">{isAr ? "تقسيم على الأيام المتبقية (/)" : "Divide by Days Left (/)"}</span>

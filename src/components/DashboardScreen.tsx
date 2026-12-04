@@ -19,7 +19,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { Transaction, SavingBox, Commitment, FamilyMember, AppLanguage, Installment } from '../types';
-import { formatMoney, computeLiveSpent, sumAmounts, getPersonaInsight, sortCommitmentsByDueProximity, getDueReminders, getInstallmentPaymentRows, formatDaysLate } from '../utils';
+import { formatMoney, computeLiveSpent, sumAmounts, getPersonaInsight, sortCommitmentsByDueProximity, getDueReminders, getInstallmentPaymentRows, formatDaysLate, getCommitmentCarriedRows } from '../utils';
 import { PERSONA_ACCENT } from '../mockData';
 
 interface DashboardScreenProps {
@@ -230,7 +230,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   .sort()
                   .join(',');
                 const hasLeakForBell = overBudgetIds.length > 0;
-                const hasUnpaidForBell = commitments.some(c => !c.paid);
+                const hasUnpaidForBell = commitments.some(c => !c.paid || (c.carried && c.carried.length > 0));
                 const currentAlertState = `${overBudgetIds}|${hasUnpaidForBell}`;
                 const hasActiveIssue = hasLeakForBell || hasUnpaidForBell;
                 const isUnseen = currentAlertState !== lastSeenAlertState;
@@ -277,8 +277,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         const toRow = (r: ReturnType<typeof getInstallmentPaymentRows>[number]): DueRow => ({
           id: r.key, titleAr: r.titleAr, titleEn: r.titleEn, amount: r.amount, dueDate: String(r.dueDay), paid: false, isInst: true,
           carriedDays: (r.status === 'overdue' && (r.kind === 'carried' || r.extendedTo)) ? r.daysLate : undefined, sortTime: (r.extendedTo || r.dueDate).getTime() });
-        const dueToday = [...cr.dueToday, ...instRows.filter(r => r.status === 'dueToday').map(toRow)];
-        const overdue = [...cr.overdue, ...instRows.filter(r => r.status === 'overdue').map(toRow)].sort((a, b) => a.sortTime - b.sortTime);
+        // Item 2d (lab): carried commitment payments join the reminder. They read
+        // "متأخر N يوماً · المبلغ" (they are from an earlier cycle, or extended).
+        const carriedComm = getCommitmentCarriedRows(commitments, now);
+        const toCommRow = (r: ReturnType<typeof getCommitmentCarriedRows>[number]): DueRow => ({
+          id: r.key, titleAr: r.titleAr, titleEn: r.titleEn, amount: r.amount, dueDate: String(r.dueDate.getDate()), paid: false,
+          carriedDays: r.status === 'overdue' ? r.daysLate : undefined, sortTime: (r.extendedTo || r.dueDate).getTime() });
+        const dueToday = [...cr.dueToday, ...carriedComm.filter(r => r.status === 'dueToday').map(toCommRow), ...instRows.filter(r => r.status === 'dueToday').map(toRow)];
+        const overdue = [...cr.overdue, ...carriedComm.filter(r => r.status === 'overdue').map(toCommRow), ...instRows.filter(r => r.status === 'overdue').map(toRow)].sort((a, b) => a.sortTime - b.sortTime);
         if (dueToday.length === 0 && overdue.length === 0) return null;
         const MAX_ROWS = 2;
         const renderRows = (list: DueRow[], isLate: boolean) => {
