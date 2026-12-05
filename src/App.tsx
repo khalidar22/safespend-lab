@@ -146,7 +146,6 @@ export default function App() {
   // unprompted, since assuming it applies to every user excludes non-Muslim
   // users and confuses anyone unfamiliar with the term. See Settings.
   const [zakatFeatureEnabled, setZakatFeatureEnabled] = useState<boolean>(savedState?.zakatFeatureEnabled || false);
-  const [selectedPersona, setSelectedPersona] = useState<string | null>(savedState?.selectedPersona || 'persona-3'); // Family Style by default
 
   // One-time "this is a demo/prototype" welcome notice, shown the very first
   // time the app is opened on a device (e.g. when sent to a friend to test),
@@ -334,7 +333,6 @@ export default function App() {
       userSalary,
       salaryDay,
       userIncomeSource,
-      selectedPersona,
       transactions,
       savingBoxes,
       commitments,
@@ -371,7 +369,6 @@ export default function App() {
     userSalary,
     salaryDay,
     userIncomeSource,
-    selectedPersona,
     transactions,
     savingBoxes,
     commitments,
@@ -691,7 +688,6 @@ export default function App() {
     if (imported.userSalary !== undefined) setUserSalary(imported.userSalary);
     if (imported.salaryDay !== undefined) setSalaryDay(imported.salaryDay);
     if (imported.userIncomeSource !== undefined) setUserIncomeSource(imported.userIncomeSource);
-    if (imported.selectedPersona !== undefined) setSelectedPersona(imported.selectedPersona);
     // الصناديق أولاً — الترحيل يحتاجها للمطابقة
     const importedBoxes = imported.savingBoxes !== undefined ? imported.savingBoxes : savingBoxes;
     if (imported.savingBoxes !== undefined) setSavingBoxes(imported.savingBoxes);
@@ -759,7 +755,6 @@ export default function App() {
     setUserSalary(0);
     setSalaryDay(25);
     setUserIncomeSource('');
-    setSelectedPersona('persona-3');
     setIsPremium(false);
     setZakatFeatureEnabled(false);
     setMicroThresholdPct(3);
@@ -784,7 +779,6 @@ export default function App() {
     { id: 'splash', num: 1, labelAr: 'شاشة البداية', labelEn: 'Splash Welcome' },
     { id: 'language', num: 2, labelAr: 'اختيار اللغة', labelEn: 'Language Select' },
     { id: 'onboarding', num: 3, labelAr: 'شاشات التعريف', labelEn: 'Onboarding Intro' },
-    { id: 'persona', num: 4, labelAr: 'اختيار النمط المالي', labelEn: 'Financial Persona' },
     { id: 'income_setup', num: 5, labelAr: 'إعداد الدخل', labelEn: 'Income Setup' },
     { id: 'commitments_setup', num: 6, labelAr: 'إعداد الالتزامات', labelEn: 'Bills & Commitments' },
     { id: 'dashboard', num: 7, labelAr: 'الصفحة الرئيسية', labelEn: 'Main Dashboard (7)' },
@@ -810,14 +804,14 @@ export default function App() {
 
   // Sections menu (the old "21 screens" navigator, trimmed). Order = most used first.
   // Not listed on purpose: language (Settings), onboarding intro (first use / reset),
-  // persona (removed), income_setup (first-run only; the Income screen edits salary
+  // persona (removed from the app), income_setup (first-run only; the Income screen edits salary
   // safely), dashboard / boxes / add_expense / history (bottom bar), upcoming
   // (dashboard card), settings (bottom bar), family / splits / open_banking /
   // premium (built, hidden until they are ready).
   const SECTIONS_MENU_ORDER: string[] = ['daily_limit', 'income', 'commitments_setup', 'installments', 'leakage', 'reports', 'goals', 'splash'];
   const SECTIONS_MENU_LABEL_AR: Record<string, string> = { income: 'الدخل (الراتب ودخل آخر)' };
   const SECTIONS_MENU_LABEL_EN: Record<string, string> = { income: 'Income (salary & other income)' };
-  const showBottomNav = !['splash', 'language', 'currency_setup', 'onboarding', 'persona', 'income_setup', 'commitments_setup'].includes(activeScreen);
+  const showBottomNav = !['splash', 'language', 'currency_setup', 'onboarding', 'income_setup', 'commitments_setup'].includes(activeScreen);
 
   return (
     <div className="h-[100dvh] overflow-hidden bg-[#020706] text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-black">
@@ -1031,7 +1025,7 @@ export default function App() {
               )}
 
               {/* 4, 5, 6: Onboarding Financial Setup */}
-              {(activeScreen === 'persona' || activeScreen === 'income_setup' || activeScreen === 'commitments_setup') && (
+              {(activeScreen === 'income_setup' || activeScreen === 'commitments_setup') && (
                 <FinancialSetup
                   screenId={activeScreen}
                   lang={lang}
@@ -1042,8 +1036,6 @@ export default function App() {
                   setUserIncomeSource={setUserIncomeSource}
                   commitments={commitments}
                   setCommitments={setCommitments}
-                  selectedPersona={selectedPersona}
-                  setSelectedPersona={setSelectedPersona}
                   salaryDay={salaryDay}
                   setSalaryDay={setSalaryDay}
                   setTransactions={setTransactions}
@@ -1091,7 +1083,6 @@ export default function App() {
                   salaryDay={salaryDay}
                   lastSeenAlertState={lastSeenAlertState}
                   leftPoolTotal={leftPoolTotal}
-                  selectedPersona={selectedPersona}
                   familyMembers={familyMembers}
                   installments={installments}
                   onNavigate={(id) => {

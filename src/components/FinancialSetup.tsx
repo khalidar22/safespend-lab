@@ -15,10 +15,9 @@ import {
   Hash,
   Activity
 } from 'lucide-react';
-import { AppLanguage, ScreenId, Commitment, FinancialPersona, Transaction } from '../types';
+import { AppLanguage, ScreenId, Commitment, Transaction } from '../types';
 import { MainIncomeFields } from './MainIncomeFields';
 import { OtherIncomeSection } from './OtherIncomeSection';
-import { FINANCIAL_PERSONAS, PERSONA_ACCENT } from '../mockData';
 import { resolveCommitmentPaidDate, parseAmountInput, lenientAmount, formatMoney } from '../utils';
 
 // H14 fix: for a brand-new user `commitments` starts as [] (App.tsx), so the
@@ -50,8 +49,6 @@ interface FinancialSetupProps {
   setUserIncomeSource: (src: string) => void;
   commitments: Commitment[];
   setCommitments: React.Dispatch<React.SetStateAction<Commitment[]>>;
-  selectedPersona: string;
-  setSelectedPersona: (id: string) => void;
   salaryDay: number;
   setSalaryDay: (day: number) => void;
   setTransactions: React.Dispatch<React.SetStateAction<any[]>>;
@@ -70,8 +67,6 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
   setUserIncomeSource,
   commitments,
   setCommitments,
-  selectedPersona,
-  setSelectedPersona,
   salaryDay,
   setSalaryDay,
   setTransactions,
@@ -231,102 +226,6 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
     setShowAddCustom(true);
   };
 
-  // Color-per-persona experiment: iconColorClass is one of the literal,
-  // pre-defined PERSONA_ACCENT.iconText strings (see mockData.ts) -- never
-  // built dynamically -- so each persona's icon shows its own accent color.
-  const getPersonaIcon = (iconName: string, iconColorClass: string) => {
-    switch (iconName) {
-      case 'activity': return <Activity size={20} className={iconColorClass} />;
-      case 'hash': return <Hash size={20} className={iconColorClass} />;
-      case 'users': return <Users size={20} className={iconColorClass} />;
-      case 'credit-card': return <CreditCard size={20} className={iconColorClass} />;
-      case 'sliders': return <Sliders size={20} className={iconColorClass} />;
-      default: return <Sparkles size={20} className={iconColorClass} />;
-    }
-  };
-
-  // Screen 4: Choose Persona
-  if (screenId === 'persona') {
-    return (
-      <div className="flex flex-col h-full bg-[#030d0a] text-slate-100 p-6 gap-3" dir={isAr ? 'rtl' : 'ltr'}>
-        <div className="flex flex-col flex-1 min-h-0">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-lg font-bold text-white">
-              {isAr ? "اختر نمطك المالي" : "Choose Financial Style"}
-            </h2>
-            <span className="text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded-full">
-              {isAr ? "خطوة 1 من 3" : "Step 1 of 3"}
-            </span>
-          </div>
-          
-          <p className="text-xs text-slate-400 mb-4 leading-relaxed">
-            {isAr 
-              ? "اختر النمط المالي الذي يناسب أسلوب حياتك حالياً لمساعدتك على وضع الحسبة الصحيحة:" 
-              : "Select the profile that best matches your lifestyle to customize your daily calculations:"}
-          </p>
-
-          <div className="flex flex-col gap-2.5 overflow-y-auto flex-1 min-h-0 pr-1">
-            {FINANCIAL_PERSONAS.map((p) => {
-              const isSelected = selectedPersona === p.id;
-              // Color-per-persona experiment (see PERSONA_ACCENT in
-              // mockData.ts for the full rationale and how to remove it).
-              const accent = PERSONA_ACCENT[p.id] || PERSONA_ACCENT['persona-1'];
-              return (
-                <div
-                  key={p.id}
-                  onClick={() => setSelectedPersona(p.id)}
-                  className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-start gap-3 ${
-                    isSelected
-                      ? `bg-[#061d19] ${accent.borderSelected} shadow-md`
-                      : 'bg-emerald-950/10 border-emerald-950/50 hover:bg-emerald-950/20'
-                  }`}
-                >
-                  <div className={`p-2 rounded-xl ${isSelected ? accent.iconBgSelected : 'bg-[#030d0a]'}`}>
-                    {getPersonaIcon(p.icon, accent.iconText)}
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-xs font-bold text-white leading-tight">
-                      {isAr ? p.titleAr : p.titleEn}
-                    </h3>
-                    <p className="text-[10px] text-slate-400 mt-1 leading-snug">
-                      {isAr ? p.descAr : p.descEn}
-                    </p>
-                  </div>
-                  <div className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                    isSelected ? `${accent.borderSelected} ${accent.dotBg}` : 'border-slate-600'
-                  }`}>
-                    {isSelected && <Check size={10} className="text-[#030d0a] stroke-[3]" />}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* M20 fix (found while investigating M20 in SplashLanguageOnboarding.tsx):
-            this screen also had no way back to the onboarding value-prop
-            screen — the same missing-back-button bug, one screen later in
-            the same flow. Matches the flex gap-2 Back+Continue layout
-            already used on the income_setup screen right after this one. */}
-        <div className="flex gap-2">
-          <button
-            onClick={() => onNavigate('onboarding')}
-            className="px-4 py-3.5 bg-emerald-950/40 border border-emerald-900/30 rounded-2xl text-slate-400 text-xs font-bold hover:text-white transition-all"
-          >
-            {isAr ? "رجوع" : "Back"}
-          </button>
-          <button
-            onClick={() => onNavigate('income_setup')}
-            className="flex-1 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-[#030d0a] text-xs font-bold shadow-md transition-all flex items-center justify-center gap-1"
-          >
-            <span>{isAr ? "متابعة" : "Continue"}</span>
-            {isAr ? <ArrowLeft size={14} /> : <ArrowRight size={14} />}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   // Screen 5: Income Setup
   if (screenId === 'income_setup') {
     return (
@@ -337,7 +236,7 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
               {isAr ? "إعداد معلومات الدخل" : "Setup Income Source"}
             </h2>
             <span className="text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded-full">
-              {isAr ? "خطوة 2 من 3" : "Step 2 of 3"}
+              {isAr ? "خطوة 1 من 2" : "Step 1 of 2"}
             </span>
           </div>
 
@@ -372,7 +271,7 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
 
         <div className="flex gap-2">
           <button 
-            onClick={() => onNavigate('persona')}
+            onClick={() => onNavigate('onboarding')}
             className="px-4 py-3 bg-emerald-950/40 border border-emerald-900/30 rounded-2xl text-slate-400 text-xs font-bold hover:text-white"
           >
             {isAr ? "رجوع" : "Back"}
@@ -410,7 +309,7 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
               {isAr ? "إعداد الالتزامات الشهرية" : "Define Periodic Bills"}
             </h2>
             <span className="text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded-full">
-              {isAr ? "خطوة 3 من 3" : "Step 3 of 3"}
+              {isAr ? "خطوة 2 من 2" : "Step 2 of 2"}
             </span>
           </div>
 

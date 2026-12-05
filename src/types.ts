@@ -5,7 +5,6 @@ export type ScreenId =
   | 'language'          // 2
   | 'currency_setup'
   | 'onboarding'        // 3
-  | 'persona'           // 4
   | 'income_setup'      // 5
   | 'commitments_setup' // 6
   | 'dashboard'         // 7
@@ -245,13 +244,4 @@ export interface KidsCard {
   spendingLimit: number;
   active: boolean;
   demo: true;
-}
-
-export interface FinancialPersona {
-  id: string;
-  titleEn: string;
-  titleAr: string;
-  descEn: string;
-  descAr: string;
-  icon: string;
 }

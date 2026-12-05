@@ -43,8 +43,8 @@ export const DASHBOARD_TOUR_STEPS: TourStep[] = [
     targetId: 'tour-persona-card',
     titleAr: 'بصمتك المالية',
     titleEn: 'Your financial pulse',
-    bodyAr: 'هذه البطاقة تتحدّث تلقائياً بناءً على نمط إنفاقك الفعلي والشخصية المالية التي اخترتها — تنبيه أو تشجيع بحسب وضعك الحالي.',
-    bodyEn: 'This card updates automatically from your real spending pattern and the financial persona you chose — a warning or encouragement depending on where you stand.',
+    bodyAr: 'هذه البطاقة تتحدّث تلقائياً من التزاماتك: تنبيه إن بقي شيء غير مسدّد، وتشجيع إن سدّدتها كلها.',
+    bodyEn: 'This card updates automatically from your commitments: a nudge if something is unpaid, and encouragement once they are all settled.',
   },
   {
     targetId: 'tour-safe-circle',

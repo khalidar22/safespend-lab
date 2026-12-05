@@ -561,131 +561,50 @@ export function computeLiveSpent(boxes: SavingBox[], transactions: Transaction[]
   });
 }
 
-export interface PersonaInsight {
+export interface CommitmentsAdvice {
   titleAr: string;
   titleEn: string;
   bodyAr: string;
   bodyEn: string;
-  tone: 'info' | 'warning' | 'success';
+  tone: 'warning' | 'success';
 }
 
 /**
- * Turns the selected Financial Persona (screen 4) into a real, data-driven
- * dashboard insight instead of a cosmetic label with no effect on the app.
- * Each persona inspects a different live slice of the user's actual data
- * (boxes, commitments, family members) and produces a distinct
- * recommendation — so switching persona visibly changes what the dashboard
- * tells the user, not just which card is highlighted on the picker screen.
+ * The advice card on the dashboard. There used to be five "financial personas"
+ * (only the debt/commitments one tied to the app's promise; the rest were
+ * placeholders), chosen on a setup screen. The picker is gone (5 Dec 2026,
+ * Khalid's decision): the card now always gives the commitments advice —
+ * unpaid commitments (including overdue carried ones) first, or a success line.
+ * Pure text from existing data; changes no number in the app.
  */
-export function getPersonaInsight(
-  personaId: string | null,
-  availableToday: number,
-  savingBoxes: SavingBox[],
-  commitments: Commitment[],
-  familyMembers: FamilyMember[]
-): PersonaInsight {
-  switch (personaId) {
-    case 'persona-2': {
-      // "Every Riyal" — zero-based budgeting: every category should have a purpose (a limit).
-      const unallocated = savingBoxes.filter(b => b.limit <= 0);
-      if (unallocated.length > 0) {
-        const namesAr = unallocated.slice(0, 3).map(b => b.titleAr).join('، ');
-        const namesEn = unallocated.slice(0, 3).map(b => b.titleEn).join(', ');
-        return {
-          titleAr: 'كل ريال له وجهة',
-          titleEn: 'Every Riyal Needs a Job',
-          bodyAr: `لديك ${unallocated.length} فئة بدون حد شهري (${namesAr}). حدّد حداً لكل فئة حتى لا يضيع أي ريال بلا خطة.`,
-          bodyEn: `${unallocated.length} categories have no monthly limit yet (${namesEn}). Set a limit for each so no riyal goes untracked.`,
-          tone: 'warning'
-        };
-      }
-      return {
-        titleAr: 'كل ريال له وجهة',
-        titleEn: 'Every Riyal Needs a Job',
-        bodyAr: 'كل فئاتك مخصصة بحد واضح — التزام دقيق بمبدأ محاسبة كل ريال.',
-        bodyEn: 'Every category has a clear limit — solid zero-based budgeting discipline.',
-        tone: 'success'
-      };
-    }
-    case 'persona-3': {
-      // Family — surface shared/family spend, or nudge to activate it.
-      if (familyMembers.length === 0) {
-        return {
-          titleAr: 'نمط الأسرة غير مفعّل بعد',
-          titleEn: 'Family Mode Not Active Yet',
-          bodyAr: 'اخترت نمط الأسرة، لكن لا يوجد أفراد مضافون بعد. أضف أفراد أسرتك من شاشة العائلة لتتبع إنفاقهم.',
-          bodyEn: 'You picked the Family persona, but no members are added yet. Add family members to start tracking their spending.',
-          tone: 'info'
-        };
-      }
-      const totalFamilySpend = familyMembers.reduce((s, m) => s + m.spent, 0);
-      return {
-        titleAr: 'إنفاق الأسرة هذه الدورة',
-        titleEn: 'Family Spend This Cycle',
-        bodyAr: `أنفق ${familyMembers.length} من أفراد أسرتك ${formatMoney(totalFamilySpend, 'ar')} هذه الدورة — راجع التوزيع من شاشة العائلة.`,
-        bodyEn: `Your ${familyMembers.length} family members spent ${formatMoney(totalFamilySpend, 'en')} this cycle — review the split on the Family screen.`,
-        tone: 'info'
-      };
-    }
-    case 'persona-4': {
-      // Debt & Commitments — aggressive repayment first.
-      const unpaid = commitments.filter(c => !c.paid && c.active !== false);
-      // Item 2d (lab): overdue (carried) payments are unpaid commitments too.
-      const carriedCount = commitments.reduce((n, c) => n + (Array.isArray(c.carried) ? c.carried.length : 0), 0);
-      const unpaidTotal = sumAmounts(unpaid) + sumCarriedCommitments(commitments);
-      if (unpaid.length + carriedCount === 0) {
-        return {
-          titleAr: 'لا التزامات معلّقة',
-          titleEn: 'No Pending Commitments',
-          bodyAr: 'كل التزاماتك مسددة هذه الدورة — استمر بأولوية السداد المبكر قبل أي إنفاق إضافي.',
-          bodyEn: 'All commitments are settled this cycle — keep prioritizing early repayment over extra spending.',
-          tone: 'success'
-        };
-      }
-      return {
-        titleAr: 'سدّد التزاماتك أولاً',
-        titleEn: 'Pay Commitments First',
-        bodyAr: `لديك ${unpaid.length + carriedCount} التزامات غير مسددة بقيمة ${formatMoney(unpaidTotal, 'ar')}. حسب نمطك، هذه أولوية قبل أي صرف كمالي.`,
-        bodyEn: `You have ${unpaid.length + carriedCount} unpaid commitments totaling ${formatMoney(unpaidTotal, 'en')}. Per your persona, settle these before discretionary spending.`,
-        tone: 'warning'
-      };
-    }
-    case 'persona-5': {
-      // Lifestyle Control — highlight the box closest to (or over) its limit.
-      const withLimits = savingBoxes.filter(b => b.limit > 0);
-      const ranked = withLimits
-        .map(b => ({ box: b, percent: Math.round((b.spent / b.limit) * 100) }))
-        .sort((a, b) => b.percent - a.percent);
-      const top = ranked[0];
-      if (!top || top.percent <= 0) {
-        return {
-          titleAr: 'لا إنفاق ترفيهي مسجّل بعد',
-          titleEn: 'No Lifestyle Spend Logged Yet',
-          bodyAr: 'سجّل مصاريفك حتى يبدأ التحكم في نمط الحياة برصد أكثر فئاتك استهلاكاً للراتب.',
-          bodyEn: 'Log your expenses so Lifestyle Control can flag your most demanding category.',
-          tone: 'info'
-        };
-      }
-      return {
-        titleAr: 'راقب هذه الفئة',
-        titleEn: 'Watch This Category',
-        bodyAr: `${top.box.titleAr} عند ${top.percent}% من حدها الشهري — هذا أكثر ما يستهلك ميزانيتك الترفيهية الآن.`,
-        bodyEn: `${top.box.titleEn} is at ${top.percent}% of its monthly limit — your biggest lifestyle drain right now.`,
-        tone: top.percent > 100 ? 'warning' : 'info'
-      };
-    }
-    case 'persona-1':
-    default: {
-      // Simple — deliberately minimal: just restate today's safe number, no extra analysis.
-      return {
-        titleAr: 'أبقِها بسيطة',
-        titleEn: 'Keep It Simple',
-        bodyAr: `أنفق حتى ${formatMoney(availableToday, 'ar')} اليوم وأنت بأمان. لا حاجة لتفاصيل أكثر من ذلك.`,
-        bodyEn: `Spend up to ${formatMoney(availableToday, 'en')} today and you're safe. No need to overthink it.`,
-        tone: 'info'
-      };
-    }
+export function getCommitmentsAdvice(commitments: Commitment[]): CommitmentsAdvice {
+  const unpaid = commitments.filter(c => !c.paid && c.active !== false);
+  // Item 2d (lab): overdue (carried) payments are unpaid commitments too.
+  const carriedCount = commitments.reduce((n, c) => n + (Array.isArray(c.carried) ? c.carried.length : 0), 0);
+  const unpaidTotal = sumAmounts(unpaid) + sumCarriedCommitments(commitments);
+  if (unpaid.length + carriedCount === 0) {
+    return {
+      titleAr: 'لا التزامات معلّقة',
+      titleEn: 'No Pending Commitments',
+      bodyAr: 'كل التزاماتك مسددة هذه الدورة — استمر بأولوية السداد المبكر قبل أي إنفاق إضافي.',
+      bodyEn: 'All commitments are settled this cycle — keep prioritizing early repayment over extra spending.',
+      tone: 'success'
+    };
   }
+  const n = unpaid.length + carriedCount;
+  // Arabic number agreement (1 / 2 / 3–10 / 11+) and English singular/plural — the card
+  // is now shown to everyone, so "1 التزامات" / "2 التزامات" would be seen by all.
+  const countAr = n === 1 ? 'التزام واحد غير مسدّد'
+    : n === 2 ? 'التزامان غير مسددين'
+    : n <= 10 ? `${n} التزامات غير مسددة`
+    : `${n} التزاماً غير مسدد`;
+  return {
+    titleAr: 'سدّد التزاماتك أولاً',
+    titleEn: 'Pay Commitments First',
+    bodyAr: `لديك ${countAr} بقيمة ${formatMoney(unpaidTotal, 'ar')}. هذه أولوية قبل أي صرف كمالي.`,
+    bodyEn: `You have ${n} unpaid ${n === 1 ? 'commitment' : 'commitments'} totaling ${formatMoney(unpaidTotal, 'en')}. Settle ${n === 1 ? 'it' : 'these'} before discretionary spending.`,
+    tone: 'warning'
+  };
 }
 
 // ─────────────────────────────────────────────────────────────────────────

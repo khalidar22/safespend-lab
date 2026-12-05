@@ -19,8 +19,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { Transaction, SavingBox, Commitment, FamilyMember, AppLanguage, Installment } from '../types';
-import { formatMoney, computeLiveSpent, sumAmounts, getPersonaInsight, sortCommitmentsByDueProximity, getDueReminders, getInstallmentPaymentRows, formatDaysLate, getCommitmentCarriedRows } from '../utils';
-import { PERSONA_ACCENT } from '../mockData';
+import { formatMoney, computeLiveSpent, sumAmounts, getCommitmentsAdvice, sortCommitmentsByDueProximity, getDueReminders, getInstallmentPaymentRows, formatDaysLate, getCommitmentCarriedRows } from '../utils';
 
 interface DashboardScreenProps {
   lang: AppLanguage;
@@ -40,7 +39,6 @@ interface DashboardScreenProps {
   salaryDay: number;
   lastSeenAlertState: string;
   leftPoolTotal: number;
-  selectedPersona: string | null;
   familyMembers: FamilyMember[];
   installments?: Installment[];
 }
@@ -63,7 +61,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   salaryDay,
   lastSeenAlertState,
   leftPoolTotal,
-  selectedPersona,
   familyMembers,
   installments = []
 }) => {
@@ -109,10 +106,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   // Live-computed spending per category for the current salary cycle (not accumulated box.spent)
   const liveSavingBoxes = computeLiveSpent(savingBoxes, transactions, salaryDay);
 
-  // The Financial Persona picked on screen 4 now actually drives what the
-  // dashboard tells the user — a different persona surfaces a different,
-  // live-computed insight instead of just being a remembered label.
-  const personaInsight = getPersonaInsight(selectedPersona, availableToday, liveSavingBoxes, commitments, familyMembers);
+  // The advice card: always the commitments advice (the persona picker was removed).
+  const personaInsight = getCommitmentsAdvice(commitments);
 
   // Find if there's an active leakage dynamically based on actual spending in saving boxes
   const spentBoxes = liveSavingBoxes.filter(b => b.limit > 0 && b.spent > 0);
@@ -335,34 +330,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         );
       })()}
 
-      {/* Persona-Driven Insight — reflects the Financial Persona chosen on screen 4,
-          computed live from real boxes/commitments/family data (not a static label).
-          Color-per-persona experiment: 'warning' (amber) and 'success' (emerald)
-          tones are meaningful functional signals and stay as-is everywhere, so an
-          alert never gets diluted by an unrelated persona color. Only the neutral
-          'info' tone (no particular signal to raise) uses the selected persona's
-          own accent color instead of generic slate -- this is also the tone that
-          actually appears most often per persona (e.g. persona-1 always, and the
-          "not enough data yet" states for persona-3/persona-5). See PERSONA_ACCENT
-          in mockData.ts to adjust colors or fully remove this experiment. */}
+      {/* Advice card — commitments advice (unpaid commitments first, or a success
+          line), computed live from the commitments. Only the amber/emerald tones
+          occur. The id stays `tour-persona-card` (the coach-mark tour anchors to it). */}
       <div className="px-4 pt-4" id="tour-persona-card">
         {(() => {
-          const accent = PERSONA_ACCENT[selectedPersona || ''] || PERSONA_ACCENT['persona-1'];
           const cardClass = personaInsight.tone === 'warning'
             ? 'bg-amber-500/5 border-amber-500/20'
-            : personaInsight.tone === 'success'
-            ? 'bg-emerald-500/5 border-emerald-500/20'
-            : `${accent.cardBg} ${accent.cardBorder}`;
+            : 'bg-emerald-500/5 border-emerald-500/20';
           const iconClass = personaInsight.tone === 'warning'
             ? 'bg-amber-500/15 text-amber-400'
-            : personaInsight.tone === 'success'
-            ? 'bg-emerald-500/15 text-emerald-400'
-            : `${accent.iconBgSubtle} ${accent.iconText}`;
+            : 'bg-emerald-500/15 text-emerald-400';
           const titleClass = personaInsight.tone === 'warning'
             ? 'text-amber-400'
-            : personaInsight.tone === 'success'
-            ? 'text-emerald-400'
-            : accent.titleText;
+            : 'text-emerald-400';
           return (
             <div className={`rounded-2xl p-3.5 border flex items-start gap-2.5 ${cardClass}`}>
               <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${iconClass}`}>

@@ -280,7 +280,7 @@ export const SplashLanguageOnboarding: React.FC<SplashLanguageOnboardingProps> =
             {isAr ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
           </button>
           <button
-            onClick={() => onNavigate('persona')}
+            onClick={() => onNavigate('income_setup')}
             className="text-emerald-500 font-bold hover:underline"
           >
             {isAr ? "تخطي" : "Skip"}
@@ -363,7 +363,7 @@ export const SplashLanguageOnboarding: React.FC<SplashLanguageOnboardingProps> =
 
         {/* Action Button */}
         <button 
-          onClick={() => onNavigate('persona')}
+          onClick={() => onNavigate('income_setup')}
           className="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-[#030d0a] text-sm font-extrabold shadow-lg hover:scale-[1.02] active:scale-95 transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <span>{isAr ? "التالي" : "Next"}</span>
