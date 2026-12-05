@@ -29,7 +29,14 @@ import {
   Car,
   ShoppingBag,
   X,
-  Mail
+  Mail,
+  Wallet,
+  Banknote,
+  ListChecks,
+  CreditCard,
+  Droplets,
+  BarChart3,
+  Target
 } from 'lucide-react';
 
 // Data and Types
@@ -810,7 +817,32 @@ export default function App() {
   // premium (built, hidden until they are ready).
   const SECTIONS_MENU_ORDER: string[] = ['daily_limit', 'income', 'commitments_setup', 'installments', 'leakage', 'reports', 'goals', 'splash'];
   const SECTIONS_MENU_LABEL_AR: Record<string, string> = { income: 'الدخل (الراتب ودخل آخر)' };
-  const SECTIONS_MENU_LABEL_EN: Record<string, string> = { income: 'Income (salary & other income)' };
+  const SECTIONS_MENU_LABEL_EN: Record<string, string> = { income: 'Income' };
+  // One short line under each row, so the person knows what is behind it (draft texts, approved by Khalid choosing option 3 on 6 Dec).
+  const SECTIONS_MENU_DESC_AR: Record<string, string> = {
+    daily_limit: 'المبلغ الآمن لليوم بعد الالتزامات',
+    income: 'راتبك، ودخل آخر جاءك هذا الشهر',
+    commitments_setup: 'حدّد ما تسدده كل شهر',
+    installments: 'أقساطك وحارس الدفع لاحقاً',
+    leakage: 'حدود الفئات وأين يتسرب مالك',
+    reports: 'مقارنة الأسابيع وأكبر الإنفاق',
+    goals: 'ادّخر لهدف وتابع تقدمك',
+    splash: 'تعريف سريع بالتطبيق',
+  };
+  const SECTIONS_MENU_DESC_EN: Record<string, string> = {
+    daily_limit: "Today's safe amount",
+    income: 'Salary and other income',
+    commitments_setup: 'Set your monthly payments',
+    installments: 'Installments and pay-later guard',
+    leakage: 'Category limits and leaks',
+    reports: 'Weekly view and top spending',
+    goals: 'Save toward a goal',
+    splash: 'A quick intro to the app',
+  };
+  const SECTIONS_MENU_ICON: Record<string, React.ComponentType<{ size?: number }>> = {
+    daily_limit: Wallet, income: Banknote, commitments_setup: ListChecks, installments: CreditCard,
+    leakage: Droplets, reports: BarChart3, goals: Target, splash: ShieldCheck,
+  };
   const showBottomNav = !['splash', 'language', 'currency_setup', 'onboarding', 'income_setup', 'commitments_setup'].includes(activeScreen);
 
   return (
@@ -1379,67 +1411,89 @@ export default function App() {
               );
             })()}
 
-            {/* 1. SIDEBAR NAVIGATION DRAWER (18 Screens Menu) */}
+            {/* 1. SECTIONS MENU: a glossy card sized to its content (not a full-height drawer),
+                 anchored at the top on the side the old drawer opened; tap outside to close.
+                 Design reviewed by the design group on 6 Dec; see
+                 claude/safespend-sections-menu-built-5-dec.md. */}
             {showSidebar && (
               <div className="absolute inset-0 z-50 flex">
                 {/* Backdrop overlay */}
-                <div 
+                <div
                   onClick={() => setShowSidebar(false)}
                   className="absolute inset-0 bg-black/80 backdrop-blur-sm transition-opacity"
                 />
-                
-                {/* Drawer Container */}
-                <div className={`absolute top-0 bottom-0 ${isAr ? 'right-0 border-l' : 'left-0 border-r'} w-[290px] bg-[#030d0a] border-emerald-950/60 shadow-2xl flex flex-col z-50 transition-transform duration-300`}>
-                  {/* Header */}
-                  <div className={`px-4 pt-9 pb-3.5 border-b border-emerald-950/40 bg-[#051310] flex ${isAr ? 'flex-row-reverse' : 'flex-row'} justify-between items-center shrink-0`}>
-                    <div className={`flex items-center gap-1.5 text-emerald-400 ${isAr ? 'flex-row-reverse' : 'flex-row'}`}>
-                      <Smartphone size={14} />
-                      <h3 className="text-xs font-bold uppercase tracking-tight">
-                        {isAr ? "الأقسام" : "Sections"}
-                      </h3>
+
+                {/* Menu card */}
+                <div
+                  className={`absolute top-3 ${isAr ? 'right-3' : 'left-3'} w-[310px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-1.5rem)] rounded-[28px] flex flex-col z-50 overflow-hidden`}
+                  style={{
+                    background: 'radial-gradient(120% 55% at 100% 0%, rgba(16,185,129,0.30), transparent 62%), radial-gradient(90% 45% at 0% 100%, rgba(20,184,166,0.16), transparent 60%), linear-gradient(180deg,#05211a,#020c09)',
+                    border: '1px solid rgba(52,211,153,0.28)',
+                    boxShadow: '0 24px 60px rgba(0,0,0,.65), 0 0 44px rgba(16,185,129,.14), inset 0 1px 0 rgba(255,255,255,.06)',
+                  }}
+                >
+                  {/* Header: same icon as the button that opened it */}
+                  <div className={`px-4 pt-4 pb-3 flex ${isAr ? 'flex-row-reverse' : 'flex-row'} items-start justify-between shrink-0`}>
+                    <div className={`flex ${isAr ? 'flex-row-reverse text-right' : 'flex-row text-left'} items-center gap-3`}>
+                      <Sliders size={28} className="text-emerald-300" strokeWidth={1.8} />
+                      <div className="flex flex-col">
+                        <h3 className="text-lg font-extrabold text-white leading-tight">{isAr ? 'الأقسام' : 'Sections'}</h3>
+                        <p className="text-[11px] text-slate-400">{isAr ? 'اختر القسم الذي تريد فتحه' : 'Choose a section to open'}</p>
+                      </div>
                     </div>
-                    <button 
+                    <button
                       onClick={() => setShowSidebar(false)}
-                      className="w-6 h-6 rounded-full bg-emerald-950/80 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer"
+                      className="w-8 h-8 rounded-full bg-emerald-900/60 border border-emerald-400/20 flex items-center justify-center text-white cursor-pointer"
                     >
-                      <X size={14} />
+                      <X size={16} />
                     </button>
                   </div>
 
-                  {/* Scrollable List */}
-                  <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-4">
-                    {/* Sections menu: one flat list of the screens that have no other door
-                        (or that the person set up once and returns to). Screens
-                        reachable elsewhere (categories, add expense, history,
-                        upcoming commitments, settings, dashboard) are NOT listed
-                        — see claude/safespend-screens-menu-trim-5-dec.md.
-                        Family, bill splits, bank linking and premium stay built
-                        but are hidden here (SECTIONS_MENU_ORDER). */}
-                    <div className="flex flex-col gap-1">
-                      {SECTIONS_MENU_ORDER.map((id) => {
-                        const s = POSTER_SCREENS.find(x => x.id === id);
-                        if (!s) return null;
-                        const isActive = activeScreen === s.id;
-                        return (
-                          <button
-                            key={s.id}
-                            onClick={() => {
-                              setActiveScreen(s.id as ScreenId);
-                              setShowSidebar(false);
-                            }}
-                            className={`w-full text-left px-3 py-2.5 rounded-xl text-[11px] flex ${isAr ? 'flex-row-reverse text-right' : 'flex-row'} items-center justify-between transition-all cursor-pointer ${
-                              isActive
-                                ? 'bg-emerald-500 text-black font-extrabold shadow-md'
-                                : 'bg-[#051411]/40 text-slate-300 border border-emerald-950/20 hover:bg-[#061d19]/40'
-                            }`}
-                          >
-                            <span className="truncate text-xs">
+                  {/* List (scrolls if the screen is very short). Rows get tighter on short screens. */}
+                  <div className="flex-1 overflow-y-auto px-3 pb-3 pt-1 flex flex-col gap-2 [@media(max-height:700px)]:gap-1.5">
+                    {/* One flat list of the screens that have no other door (or that the person
+                        set up once and returns to). Screens reachable elsewhere (categories, add
+                        expense, history, upcoming commitments, settings, dashboard) are NOT listed —
+                        see claude/safespend-screens-menu-trim-5-dec.md. Family, bill splits, bank
+                        linking and premium stay built but are hidden here (SECTIONS_MENU_ORDER). */}
+                    {SECTIONS_MENU_ORDER.map((id) => {
+                      const s = POSTER_SCREENS.find(x => x.id === id);
+                      if (!s) return null;
+                      const isActive = activeScreen === s.id;
+                      const RowIcon = SECTIONS_MENU_ICON[id] || Info;
+                      const Chevron = isAr ? ChevronLeft : ChevronRight;
+                      return (
+                        <button
+                          key={s.id}
+                          onClick={() => {
+                            setActiveScreen(s.id as ScreenId);
+                            setShowSidebar(false);
+                          }}
+                          className={`w-full px-3 py-2.5 [@media(max-height:700px)]:py-1.5 rounded-2xl flex ${isAr ? 'flex-row-reverse text-right' : 'flex-row text-left'} items-center gap-3 transition-all cursor-pointer`}
+                          style={isActive ? {
+                            background: 'linear-gradient(90deg,#34d399,#2dd4bf)',
+                            boxShadow: '0 0 26px rgba(52,211,153,.55), inset 0 1px 0 rgba(255,255,255,.35)',
+                            color: '#03140f',
+                          } : {
+                            background: 'linear-gradient(180deg, rgba(10,52,40,.78), rgba(4,24,18,.9))',
+                            border: '1px solid rgba(52,211,153,.18)',
+                            boxShadow: 'inset 0 1px 0 rgba(255,255,255,.05), 0 3px 10px rgba(0,0,0,.35)',
+                            color: '#e8fff7',
+                          }}
+                        >
+                          <RowIcon size={22} />
+                          <span className="flex-1 min-w-0 flex flex-col gap-0.5">
+                            <span className="truncate text-[13px] font-bold">
                               {isAr ? (SECTIONS_MENU_LABEL_AR[s.id] || s.labelAr) : (SECTIONS_MENU_LABEL_EN[s.id] || s.labelEn)}
                             </span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                            <span className="truncate text-[11px] font-normal" style={{ color: isActive ? 'rgba(3,20,15,.75)' : '#93aca4' }}>
+                              {isAr ? SECTIONS_MENU_DESC_AR[s.id] : SECTIONS_MENU_DESC_EN[s.id]}
+                            </span>
+                          </span>
+                          <Chevron size={18} style={{ color: isActive ? '#03140f' : '#34d399' }} />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
