@@ -90,3 +90,13 @@ body {
   unicode-bidi: embed;
 }
 
+
+/* Sections menu dropdown: drops in from the button; no motion if the person asked for less. */
+@keyframes sections-drop-in {
+  from { opacity: 0; transform: translateY(-10px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.sections-drop { animation: sections-drop-in 0.18s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .sections-drop { animation: none; }
+}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { 
   Smartphone, 
   Globe, 
@@ -843,6 +843,37 @@ export default function App() {
     daily_limit: Wallet, income: Banknote, commitments_setup: ListChecks, installments: CreditCard,
     leakage: Droplets, reports: BarChart3, goals: Target, splash: ShieldCheck,
   };
+  // Sections menu is a dropdown under the button that opened it: measure that button
+  // (and the overlay it sits in) so the dropdown hangs from it on the same edge.
+  const [menuPos, setMenuPos] = useState<{ top: number; side: number }>({ top: 72, side: 12 });
+  useLayoutEffect(() => {
+    if (!showSidebar) return;
+    const o = document.querySelector('[data-sections-overlay]') as HTMLElement | null;
+    const t = document.querySelector('[data-sections-trigger]') as HTMLElement | null;
+    if (!o || !t) return;
+    const orr = o.getBoundingClientRect();
+    const tr = t.getBoundingClientRect();
+    setMenuPos({
+      top: Math.round(tr.bottom - orr.top + 8),
+      side: Math.max(8, Math.round(isAr ? orr.right - tr.right : tr.left - orr.left)),
+    });
+  }, [showSidebar, isAr]);
+  // Close the Sections menu with a tap anywhere outside it (also on the empty sides of a wide
+  // screen, where the app is a centred column) or with the Escape key.
+  useEffect(() => {
+    if (!showSidebar) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && !t.closest('.sections-drop')) setShowSidebar(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowSidebar(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showSidebar]);
   const showBottomNav = !['splash', 'language', 'currency_setup', 'onboarding', 'income_setup', 'commitments_setup'].includes(activeScreen);
 
   return (
@@ -997,6 +1028,7 @@ export default function App() {
                 }}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/40 border border-emerald-900/30 hover:border-emerald-500/50 rounded-xl text-emerald-400 hover:text-white transition-all cursor-pointer font-bold ${isAr ? 'flex-row-reverse' : 'flex-row'}`}
                 title={isAr ? "الأقسام" : "Sections"}
+                data-sections-trigger
               >
                 <Sliders size={12} className="stroke-[2.5]" />
                 <span className="text-[10px] font-extrabold">
@@ -1411,46 +1443,35 @@ export default function App() {
               );
             })()}
 
-            {/* 1. SECTIONS MENU: a glossy card sized to its content (not a full-height drawer),
-                 anchored at the top on the side the old drawer opened; tap outside to close.
+            {/* 1. SECTIONS MENU: a glossy dropdown that hangs under the «الأقسام» button, sized to its
+                 content, with the screen still visible behind a light scrim; tap outside (or a row)
+                 to close. It has no header of its own: the button that opened it is its title.
                  Design reviewed by the design group on 6 Dec; see
-                 claude/safespend-sections-menu-built-5-dec.md. */}
+                 claude/safespend-sections-menu-card-design-6-dec.md. */}
             {showSidebar && (
-              <div className="absolute inset-0 z-50 flex">
-                {/* Backdrop overlay */}
+              <div className="absolute inset-0 z-50 flex" data-sections-overlay>
+                {/* Light scrim: the screen stays recognisable behind the menu */}
                 <div
                   onClick={() => setShowSidebar(false)}
-                  className="absolute inset-0 bg-black/80 backdrop-blur-sm transition-opacity"
+                  className="absolute inset-0 bg-black/35"
                 />
 
-                {/* Menu card */}
+                {/* Dropdown */}
                 <div
-                  className={`absolute top-3 ${isAr ? 'right-3' : 'left-3'} w-[310px] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-1.5rem)] rounded-[28px] flex flex-col z-50 overflow-hidden`}
+                  className="sections-drop absolute w-[310px] rounded-[28px] flex flex-col z-50 overflow-hidden"
                   style={{
+                    top: menuPos.top,
+                    [isAr ? 'right' : 'left']: menuPos.side,
+                    maxWidth: `calc(100% - ${menuPos.side}px - 8px)`,
+                    maxHeight: `calc(100% - ${menuPos.top}px - 12px)`,
+                    transformOrigin: isAr ? 'top right' : 'top left',
                     background: 'radial-gradient(120% 55% at 100% 0%, rgba(16,185,129,0.30), transparent 62%), radial-gradient(90% 45% at 0% 100%, rgba(20,184,166,0.16), transparent 60%), linear-gradient(180deg,#05211a,#020c09)',
                     border: '1px solid rgba(52,211,153,0.28)',
                     boxShadow: '0 24px 60px rgba(0,0,0,.65), 0 0 44px rgba(16,185,129,.14), inset 0 1px 0 rgba(255,255,255,.06)',
                   }}
                 >
-                  {/* Header: same icon as the button that opened it */}
-                  <div className={`px-4 pt-4 pb-3 flex ${isAr ? 'flex-row-reverse' : 'flex-row'} items-start justify-between shrink-0`}>
-                    <div className={`flex ${isAr ? 'flex-row-reverse text-right' : 'flex-row text-left'} items-center gap-3`}>
-                      <Sliders size={28} className="text-emerald-300" strokeWidth={1.8} />
-                      <div className="flex flex-col">
-                        <h3 className="text-lg font-extrabold text-white leading-tight">{isAr ? 'الأقسام' : 'Sections'}</h3>
-                        <p className="text-[11px] text-slate-400">{isAr ? 'اختر القسم الذي تريد فتحه' : 'Choose a section to open'}</p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => setShowSidebar(false)}
-                      className="w-8 h-8 rounded-full bg-emerald-900/60 border border-emerald-400/20 flex items-center justify-center text-white cursor-pointer"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-
                   {/* List (scrolls if the screen is very short). Rows get tighter on short screens. */}
-                  <div className="flex-1 overflow-y-auto px-3 pb-3 pt-1 flex flex-col gap-2 [@media(max-height:700px)]:gap-1.5">
+                  <div className="flex-1 overflow-y-auto px-3 pb-3 pt-3 flex flex-col gap-2 [@media(max-height:700px)]:gap-1.5">
                     {/* One flat list of the screens that have no other door (or that the person
                         set up once and returns to). Screens reachable elsewhere (categories, add
                         expense, history, upcoming commitments, settings, dashboard) are NOT listed —
