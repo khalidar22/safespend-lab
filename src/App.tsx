@@ -808,6 +808,15 @@ export default function App() {
     { id: 'income', num: 22, labelAr: 'الدخل', labelEn: 'Income' },
   ];
 
+  // Sections menu (the old "21 screens" navigator, trimmed). Order = most used first.
+  // Not listed on purpose: language (Settings), onboarding intro (first use / reset),
+  // persona (removed), income_setup (first-run only; the Income screen edits salary
+  // safely), dashboard / boxes / add_expense / history (bottom bar), upcoming
+  // (dashboard card), settings (bottom bar), family / splits / open_banking /
+  // premium (built, hidden until they are ready).
+  const SECTIONS_MENU_ORDER: string[] = ['daily_limit', 'income', 'commitments_setup', 'installments', 'leakage', 'reports', 'goals', 'splash'];
+  const SECTIONS_MENU_LABEL_AR: Record<string, string> = { income: 'الدخل (الراتب ودخل آخر)' };
+  const SECTIONS_MENU_LABEL_EN: Record<string, string> = { income: 'Income (salary & other income)' };
   const showBottomNav = !['splash', 'language', 'currency_setup', 'onboarding', 'persona', 'income_setup', 'commitments_setup'].includes(activeScreen);
 
   return (
@@ -961,14 +970,11 @@ export default function App() {
                   setShowControls(false);
                 }}
                 className={`flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-950/40 border border-emerald-900/30 hover:border-emerald-500/50 rounded-xl text-emerald-400 hover:text-white transition-all cursor-pointer font-bold ${isAr ? 'flex-row-reverse' : 'flex-row'}`}
-                title={isAr ? "دليل الـ 21 شاشة" : "21 Screens Menu"}
+                title={isAr ? "الأقسام" : "Sections"}
               >
                 <Sliders size={12} className="stroke-[2.5]" />
                 <span className="text-[10px] font-extrabold">
-                  {isAr ? "الشاشات" : "Screens"}
-                </span>
-                <span className="w-4 h-4 rounded-full bg-emerald-500 text-black text-[9px] font-mono font-bold flex items-center justify-center">
-                  21
+                  {isAr ? "الأقسام" : "Sections"}
                 </span>
               </button>
               
@@ -1398,7 +1404,7 @@ export default function App() {
                     <div className={`flex items-center gap-1.5 text-emerald-400 ${isAr ? 'flex-row-reverse' : 'flex-row'}`}>
                       <Smartphone size={14} />
                       <h3 className="text-xs font-bold uppercase tracking-tight">
-                        {isAr ? "دليل الشاشات الـ 21" : "21-Screen Navigator"}
+                        {isAr ? "الأقسام" : "Sections"}
                       </h3>
                     </div>
                     <button 
@@ -1411,112 +1417,37 @@ export default function App() {
 
                   {/* Scrollable List */}
                   <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-4">
-                    {/* Group 1 */}
-                    <div>
-                      <div className={`text-[9px] font-extrabold uppercase tracking-wider text-emerald-400/80 mb-1.5 border-b border-emerald-950/40 pb-0.5 flex ${isAr ? 'flex-row-reverse' : 'flex-row'} items-center gap-1`}>
-                        <Info size={10} />
-                        <span dir={isAr ? 'rtl' : 'ltr'}>{isAr ? "التهيئة والترحيب (1-6)" : "1. Setup & Onboarding"}</span>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        {POSTER_SCREENS.filter(s => s.num <= 6).map((s) => {
-                          const isActive = activeScreen === s.id;
-                          return (
-                            <button
-                              key={s.id}
-                              onClick={() => {
-                                setActiveScreen(s.id as ScreenId);
-                                setShowSidebar(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 rounded-xl text-[11px] flex ${isAr ? 'flex-row-reverse text-right' : 'flex-row'} items-center justify-between transition-all cursor-pointer ${
-                                isActive 
-                                  ? 'bg-emerald-500 text-black font-extrabold shadow-md' 
-                                  : 'bg-[#051411]/40 text-slate-300 border border-emerald-950/20 hover:bg-[#061d19]/40'
-                              }`}
-                            >
-                              <div className={`flex items-center gap-2 truncate ${isAr ? 'flex-row-reverse text-right' : 'flex-row'}`}>
-                                <span className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-mono font-extrabold shrink-0 ${isActive ? 'bg-black/15 text-black' : 'bg-emerald-950 text-emerald-400'}`}>
-                                  {s.num}
-                                </span>
-                                <span className="truncate text-xs">
-                                  {isAr ? s.labelAr : s.labelEn}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Group 2 */}
-                    <div>
-                      <div className={`text-[9px] font-extrabold uppercase tracking-wider text-emerald-400/80 mb-1.5 border-b border-emerald-950/40 pb-0.5 flex ${isAr ? 'flex-row-reverse' : 'flex-row'} items-center gap-1`}>
-                        <Sparkles size={10} />
-                        <span dir={isAr ? 'rtl' : 'ltr'}>{isAr ? "اللوحة والصرف الآمن (7-12)" : "2. Core Spending"}</span>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        {POSTER_SCREENS.filter(s => s.num >= 7 && s.num <= 12).map((s) => {
-                          const isActive = activeScreen === s.id;
-                          return (
-                            <button
-                              key={s.id}
-                              onClick={() => {
-                                setActiveScreen(s.id as ScreenId);
-                                setShowSidebar(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 rounded-xl text-[11px] flex ${isAr ? 'flex-row-reverse text-right' : 'flex-row'} items-center justify-between transition-all cursor-pointer ${
-                                isActive 
-                                  ? 'bg-emerald-500 text-black font-extrabold shadow-md' 
-                                  : 'bg-[#051411]/40 text-slate-300 border border-emerald-950/20 hover:bg-[#061d19]/40'
-                              }`}
-                            >
-                              <div className={`flex items-center gap-2 truncate ${isAr ? 'flex-row-reverse text-right' : 'flex-row'}`}>
-                                <span className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-mono font-extrabold shrink-0 ${isActive ? 'bg-black/15 text-black' : 'bg-emerald-950 text-emerald-400'}`}>
-                                  {s.num}
-                                </span>
-                                <span className="truncate text-xs">
-                                  {isAr ? s.labelAr : s.labelEn}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Group 3 */}
-                    <div>
-                      <div className={`text-[9px] font-extrabold uppercase tracking-wider text-emerald-400/80 mb-1.5 border-b border-emerald-950/40 pb-0.5 flex ${isAr ? 'flex-row-reverse' : 'flex-row'} items-center gap-1`}>
-                        <Award size={10} />
-                        <span dir={isAr ? 'rtl' : 'ltr'}>{isAr ? "الإدارة والتقارير (13-21)" : "3. Management & Reports"}</span>
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        {POSTER_SCREENS.filter(s => s.num >= 13).map((s) => {
-                          const isActive = activeScreen === s.id;
-                          return (
-                            <button
-                              key={s.id}
-                              onClick={() => {
-                                setActiveScreen(s.id as ScreenId);
-                                setShowSidebar(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 rounded-xl text-[11px] flex ${isAr ? 'flex-row-reverse text-right' : 'flex-row'} items-center justify-between transition-all cursor-pointer ${
-                                isActive 
-                                  ? 'bg-emerald-500 text-black font-extrabold shadow-md' 
-                                  : 'bg-[#051411]/40 text-slate-300 border border-emerald-950/20 hover:bg-[#061d19]/40'
-                              }`}
-                            >
-                              <div className={`flex items-center gap-2 truncate ${isAr ? 'flex-row-reverse text-right' : 'flex-row'}`}>
-                                <span className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-mono font-extrabold shrink-0 ${isActive ? 'bg-black/15 text-black' : 'bg-emerald-950 text-emerald-400'}`}>
-                                  {s.num}
-                                </span>
-                                <span className="truncate text-xs">
-                                  {isAr ? s.labelAr : s.labelEn}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
+                    {/* Sections menu: one flat list of the screens that have no other door
+                        (or that the person set up once and returns to). Screens
+                        reachable elsewhere (categories, add expense, history,
+                        upcoming commitments, settings, dashboard) are NOT listed
+                        — see claude/safespend-screens-menu-trim-5-dec.md.
+                        Family, bill splits, bank linking and premium stay built
+                        but are hidden here (SECTIONS_MENU_ORDER). */}
+                    <div className="flex flex-col gap-1">
+                      {SECTIONS_MENU_ORDER.map((id) => {
+                        const s = POSTER_SCREENS.find(x => x.id === id);
+                        if (!s) return null;
+                        const isActive = activeScreen === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            onClick={() => {
+                              setActiveScreen(s.id as ScreenId);
+                              setShowSidebar(false);
+                            }}
+                            className={`w-full text-left px-3 py-2.5 rounded-xl text-[11px] flex ${isAr ? 'flex-row-reverse text-right' : 'flex-row'} items-center justify-between transition-all cursor-pointer ${
+                              isActive
+                                ? 'bg-emerald-500 text-black font-extrabold shadow-md'
+                                : 'bg-[#051411]/40 text-slate-300 border border-emerald-950/20 hover:bg-[#061d19]/40'
+                            }`}
+                          >
+                            <span className="truncate text-xs">
+                              {isAr ? (SECTIONS_MENU_LABEL_AR[s.id] || s.labelAr) : (SECTIONS_MENU_LABEL_EN[s.id] || s.labelEn)}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

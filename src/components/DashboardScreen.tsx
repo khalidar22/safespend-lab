@@ -522,7 +522,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     : (isAr ? `على ${daysToSalary} يوم` : `over ${daysToSalary} days`)}
                 </div>
               </div>
-              {isAr ? <ChevronLeft size={14} className="text-slate-500 shrink-0" /> : <ChevronRight size={14} className="text-slate-500 shrink-0" />}
+              {/* Visible hint that this card is the door to the Income screen
+                  (salary + other income): the bare arrow alone did not say so. */}
+              <span className="flex items-center gap-0.5 shrink-0 text-[9px] font-bold text-slate-400">
+                {isAr ? "تعديل الدخل" : "Edit income"}
+                {isAr ? <ChevronLeft size={14} className="text-slate-500 shrink-0" /> : <ChevronRight size={14} className="text-slate-500 shrink-0" />}
+              </span>
             </button>
           </div>
         </div>
