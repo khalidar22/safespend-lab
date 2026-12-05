@@ -171,6 +171,9 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
     return `${yyyy}-${mm}-${dd}`;
   };
   const [addFeedback, setAddFeedback] = useState<string>('');
+  // «دخل آخر» (lab): the "+" screen has two tabs — expense (default) and other income.
+  const [addKind, setAddKind] = useState<'expense' | 'income'>('expense');
+  useEffect(() => { if (screenId !== 'add_expense') setAddKind('expense'); }, [screenId]);
 
   // Overrun Warn States
   const [showExcessWarning, setShowExcessWarning] = useState<boolean>(false);
@@ -908,16 +911,45 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
             {isAr ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
           </button>
           <h2 className="text-base font-bold text-white">
-            {isAr ? "إضافة مصروف جديد" : "Add New Expense"}
+            {addKind === 'income'
+              ? (isAr ? "إضافة دخل آخر" : "Add Other Income")
+              : (isAr ? "إضافة مصروف جديد" : "Add New Expense")}
           </h2>
         </div>
 
-        {addFeedback && (
+        <div className="grid grid-cols-2 gap-1 p-1 mb-4 rounded-2xl bg-[#051613] border border-emerald-950" role="tablist" data-testid="add-kind-tabs">
+          <button type="button" role="tab" aria-selected={addKind === 'expense'} data-testid="add-kind-expense"
+            onClick={() => setAddKind('expense')}
+            className={`py-2.5 rounded-xl text-xs font-bold min-h-[44px] transition-colors ${addKind === 'expense' ? 'bg-emerald-500 text-[#030d0a]' : 'text-slate-400'}`}>
+            {isAr ? "مصروف" : "Expense"}
+          </button>
+          <button type="button" role="tab" aria-selected={addKind === 'income'} data-testid="add-kind-income"
+            onClick={() => setAddKind('income')}
+            className={`py-2.5 rounded-xl text-xs font-bold min-h-[44px] transition-colors ${addKind === 'income' ? 'bg-emerald-500 text-[#030d0a]' : 'text-slate-400'}`}>
+            {isAr ? "دخل آخر" : "Other income"}
+          </button>
+        </div>
+
+        {addKind === 'income' && (
+          <OtherIncomeSection
+            compact
+            onDone={() => onNavigate('dashboard')}
+            lang={lang}
+            currency={currency}
+            showBalances={showBalances}
+            salaryDay={salaryDay}
+            transactions={transactions}
+            setTransactions={setTransactions}
+          />
+        )}
+
+        {addKind === 'expense' && addFeedback && (
           <div className="mb-4 p-3 bg-emerald-950/50 border border-emerald-500/30 text-emerald-400 text-xs font-bold rounded-xl text-center">
             {addFeedback}
           </div>
         )}
 
+        {addKind === 'expense' && (
         <form onSubmit={(e) => handleSaveExpense(e, false)} className="flex flex-col gap-4">
           {/* Amount input */}
           <div className="bg-[#051613] p-5 rounded-2xl border border-emerald-950 text-center">
@@ -1164,6 +1196,7 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
             </p>
           </div>
         </form>
+        )}
         <div className="h-24 shrink-0" />
       </div>
     );
@@ -1481,16 +1514,14 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
           </p>
         )}
 
-        <div className="mt-4">
-          <OtherIncomeSection
-            lang={lang}
-            currency={currency}
-            showBalances={showBalances}
-            salaryDay={salaryDay}
-            transactions={transactions}
-            setTransactions={setTransactions}
-          />
-        </div>
+        <button
+          type="button"
+          data-testid="daily-limit-add-income"
+          onClick={() => { setAddKind('income'); onNavigate('add_expense'); }}
+          className="mt-4 w-full py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold text-xs min-h-[44px]"
+        >
+          {isAr ? "+ دخل آخر" : "+ Other income"}
+        </button>
 
         <div className="mt-4 p-4 rounded-xl bg-emerald-950/10 border border-emerald-950/60 flex items-start gap-2.5 text-xs text-slate-300 leading-relaxed">
           <Info size={18} className="text-emerald-400 shrink-0 mt-0.5" />

@@ -783,7 +783,7 @@ export default function App() {
     { id: 'commitments_setup', num: 6, labelAr: 'إعداد الالتزامات', labelEn: 'Bills & Commitments' },
     { id: 'dashboard', num: 7, labelAr: 'الصفحة الرئيسية', labelEn: 'Main Dashboard (7)' },
     { id: 'boxes', num: 8, labelAr: 'فئات الإنفاق', labelEn: 'Spending Categories' },
-    { id: 'add_expense', num: 9, labelAr: 'إضافة مصروف', labelEn: 'Add Expense Form' },
+    { id: 'add_expense', num: 9, labelAr: 'إضافة مصروف أو دخل', labelEn: 'Add Expense or Income Form' },
     { id: 'history', num: 10, labelAr: 'سجل العمليات', labelEn: 'Transaction ledger' },
     { id: 'daily_limit', num: 11, labelAr: 'كم أستطيع أن أصرف؟', labelEn: 'Spend Limit Detail' },
     { id: 'leakage', num: 12, labelAr: 'كشف التسرب المالي', labelEn: 'Leakage Detector' },
@@ -1672,7 +1672,7 @@ export default function App() {
                 <button 
                   onClick={() => setActiveScreen('add_expense')}
                   className="w-12 h-12 rounded-full bg-emerald-500 flex items-center justify-center text-[#030d0a] shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 hover:scale-105 active:scale-95 transition-all glow-emerald-strong cursor-pointer shrink-0"
-                  title={isAr ? "إضافة مصروف" : "Add Expense"}
+                  title={isAr ? "إضافة مصروف أو دخل" : "Add expense or income"}
                 >
                   <Plus size={24} className="stroke-[3]" />
                 </button>
