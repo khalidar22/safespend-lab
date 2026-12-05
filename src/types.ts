@@ -131,6 +131,9 @@ export interface Installment {
   extendNote?: string;
   // Item 2c (lab): last 6 late payments recorded as paid, for undo.
   paidCarried?: PaidCarriedRecord[];
+  // Item 3 (lab): last 6 late payments marked "no longer due" (paid outside
+  // the app). They count as paid in the plan but create no transaction.
+  dismissedCarried?: DismissedCarriedRecord[];
   // Item 2 (lab): the salary-cycle key this record's paidThisCycle refers
   // to. Makes the start-of-cycle roll idempotent (opening twice in the same
   // cycle never adds a second overdue payment).
@@ -153,6 +156,16 @@ export interface PaidCarriedRecord {
   txId: string;
   paidOn: string;        // ISO yyyy-mm-dd the payment was recorded
   amount: number;        // monthlyPayment at the time (= transaction amount)
+  total: number;         // plan total at the time (guards against edits)
+  applied: number;       // how much paidAmount actually increased
+}
+
+// Item 3 (lab): a late (carried) installment payment marked "no longer due".
+// Same exact amounts as PaidCarriedRecord so it can be restored, no txId.
+export interface DismissedCarriedRecord {
+  carried: CarriedPayment;
+  dismissedOn: string;   // ISO yyyy-mm-dd
+  amount: number;        // monthlyPayment at the time
   total: number;         // plan total at the time (guards against edits)
   applied: number;       // how much paidAmount actually increased
 }

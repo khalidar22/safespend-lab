@@ -49,8 +49,8 @@ import {
   Landmark,
   Search,
 } from 'lucide-react';
-import { AppLanguage, ScreenId, Transaction, SavingBox, Commitment, FinancialGoal } from '../types';
-import { parseAmountInput, formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, parseLocalDateOnly, todayLocalISO, sumCarriedCommitments } from '../utils';
+import { AppLanguage, ScreenId, Transaction, SavingBox, Commitment, Installment, FinancialGoal } from '../types';
+import { parseAmountInput, formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, parseLocalDateOnly, todayLocalISO, sumCarriedCommitments, sumReservedInstallments } from '../utils';
 
 const EMOJI_SECTIONS: { ar: string; en: string; items: [string, string][] }[] = [
   { ar: 'طعام وشراب', en: 'Food & Drink', items: [
@@ -148,6 +148,7 @@ interface ExpenseAndLeakageScreensProps {
   showBalances: boolean;
   onAddExpenseFromForm: (amount: number, categoryEn: string, categoryAr: string, titleEn: string, titleAr: string, date: string, categoryId?: string) => void;
   commitments?: Commitment[];
+  installments?: Installment[];
   userSalary?: number;
   goals?: FinancialGoal[];
   daysToSalary?: number;
@@ -171,6 +172,7 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
   showBalances,
   onAddExpenseFromForm,
   commitments,
+  installments,
   userSalary = 0,
   goals = [],
   daysToSalary = 12,
@@ -1425,6 +1427,8 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
     );
     // Item 2d (lab): overdue commitments carried from earlier cycles are reserved too.
     const carriedReservedSum = sumCarriedCommitments(commitments || []);
+    // Item 3 (lab): this cycle's installment payments (and overdue ones) are reserved too.
+    const installmentsReservedSum = sumReservedInstallments(installments || []);
 
     // H15 fix: this card used to recompute a SEPARATE, simpler formula here
     // (whole month's spending divided by days remaining) that looked similar
@@ -1497,6 +1501,13 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
             <div className="flex justify-between items-center py-1.5 border-b border-emerald-950/40" data-testid="carried-reserved-row">
               <span className="text-slate-400">{isAr ? "التزامات متأخرة محجوزة (-)" : "Overdue Bills Locked (-)"}</span>
               <span className="font-bold font-mono text-amber-500">-{showBalances ? formatMoney(carriedReservedSum, lang, currency) : '•••'}</span>
+            </div>
+          )}
+
+          {installmentsReservedSum > 0 && (
+            <div className="flex justify-between items-center py-1.5 border-b border-emerald-950/40" data-testid="installments-reserved-row">
+              <span className="text-slate-400">{isAr ? "أقساط محجوزة (-)" : "Installments Locked (-)"}</span>
+              <span className="font-bold font-mono text-amber-500">-{showBalances ? formatMoney(installmentsReservedSum, lang, currency) : '•••'}</span>
             </div>
           )}
 

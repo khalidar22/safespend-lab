@@ -54,7 +54,7 @@ import {
   INITIAL_GOALS,
   INITIAL_FAMILY_MEMBERS
 } from './mockData';
-import { formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, todayLocalISO , rollInstallmentToCycle, rollCommitmentToCycle, getCycleKey, sumCarriedCommitments } from './utils';
+import { formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, todayLocalISO , rollInstallmentToCycle, rollCommitmentToCycle, getCycleKey, sumCarriedCommitments, sumReservedInstallments } from './utils';
 import { loadAppState, saveAppState, saveConflictBackup } from './storage';
 import { KEY_APP_STATE, KEY_DEMO_NOTICE_SEEN, KEY_TOUR_SEEN } from './storageKeys';
 import { supabase } from './supabaseClient';
@@ -489,9 +489,11 @@ export default function App() {
     // 1. Calculate unpaid active commitments sum
     // Item 2d (lab): overdue (carried) commitments are still owed, so they stay
     // reserved from the salary exactly like this cycle's unpaid ones.
+    // Item 3 (lab): this cycle's installment payment (and any overdue ones) are
+    // reserved the same way, for installments that have a payment day.
     const unpaidCommitmentsSum = sumAmounts(
       commitments.filter(c => c.active !== false && !c.paid)
-    ) + sumCarriedCommitments(commitments);
+    ) + sumCarriedCommitments(commitments) + sumReservedInstallments(installments);
 
     // 2. Goals now have no monthly reserves (removed monthlyContribution)
     // Savings happen only via manual "deposit" button clicks
@@ -611,10 +613,10 @@ export default function App() {
     // sums to `availableToday` instead of recomputing a different formula.
     setTodaysDailyBaseForBreakdown(parseFloat(currentDailyBase.toFixed(2)));
     setSpentTodayForBreakdown(parseFloat(spentToday.toFixed(2)));
-  }, [userSalary, debouncedSalaryForFreeze, commitments, goals, transactions, daysToSalary, lastResetCycleKey]);
+  }, [userSalary, debouncedSalaryForFreeze, commitments, installments, goals, transactions, daysToSalary, lastResetCycleKey]);
 
   // Helper sums for dashboard
-  const upcomingSum = commitments.filter(c => !c.paid).reduce((sum, c) => sum + c.amount, 0) + sumCarriedCommitments(commitments);
+  const upcomingSum = commitments.filter(c => !c.paid).reduce((sum, c) => sum + c.amount, 0) + sumCarriedCommitments(commitments) + sumReservedInstallments(installments);
   const paidSum = commitments.filter(c => c.paid).reduce((sum, c) => sum + c.amount, 0);
 
   // Quick Simulation Action - Add Expense
@@ -1088,6 +1090,7 @@ export default function App() {
                   showBalances={showBalances}
                   onAddExpenseFromForm={handleAddExpense}
                   commitments={commitments}
+                  installments={installments}
                   userSalary={userSalary}
                   goals={goals}
                   daysToSalary={daysToSalary}

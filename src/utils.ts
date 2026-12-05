@@ -34,7 +34,7 @@ export function formatMoney(amount: number, lang: AppLanguage, currencyCode: str
   return `${formattedNumber} ${symbol}`;
 }
 
-import { Transaction, SavingBox, Commitment, CarriedCommitment, PaidCarriedCommitment, DismissedCarriedCommitment, FamilyMember, Installment, CarriedPayment, PaidCarriedRecord, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
+import { Transaction, SavingBox, Commitment, CarriedCommitment, PaidCarriedCommitment, DismissedCarriedCommitment, FamilyMember, Installment, CarriedPayment, PaidCarriedRecord, DismissedCarriedRecord, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
 
 /**
  * Sums the `amount` field across a list of items (transactions, commitments,
@@ -295,6 +295,17 @@ export function getInstallmentPaymentRows(installments: Installment[], today: Da
       status: st, daysLate: st === 'overdue' ? dayDiff(eff, t) : 0 });
   }
   return rows;
+}
+
+// Item 3 (lab): installment payments reserved from the salary = this
+// cycle's payment (if a slot exists) plus every carried overdue payment, for
+// installments that have a payment day. Rows already paid are not reserved.
+// Reuses getInstallmentPaymentRows so there is no second rule to keep in sync.
+export function sumReservedInstallments(installments: Installment[], today: Date = new Date()): number {
+  const total = getInstallmentPaymentRows(installments, today)
+    .filter(r => r.status !== 'paid')
+    .reduce((a, r) => a + r.amount, 0);
+  return Math.round(total * 100) / 100;
 }
 
 // Arabic counting agreement for "N days late".
@@ -968,6 +979,55 @@ export function undoCarriedPayment(inst: Installment, carriedId: string): UndoCa
       paidCarried: recs.filter(r => r.carried.id !== carriedId),
     },
     txId: rec.txId,
+  };
+}
+
+// Item 3 (lab): "No longer due" for a late installment payment (it was paid
+// outside the app). No transaction is created and the amount stops being
+// reserved. In the plan it counts as paid (counters step forward) so the
+// plan never grows past its real number of payments. Restorable.
+export function dismissCarriedPayment(inst: Installment, carriedId: string, todayIso: string): Installment | null {
+  if (inst.remainingPayments <= 0) return null;
+  const list = Array.isArray(inst.carried) ? inst.carried : [];
+  const c = list.find(x => x.id === carriedId);
+  if (!c) return null;
+  const newPaid = Math.min(inst.total, inst.paidAmount + inst.monthlyPayment);
+  const rec: DismissedCarriedRecord = {
+    carried: c, dismissedOn: todayIso, amount: inst.monthlyPayment, total: inst.total,
+    applied: round2(newPaid - inst.paidAmount),
+  };
+  return {
+    ...inst,
+    paidAmount: newPaid,
+    remainingPayments: inst.remainingPayments - 1,
+    carried: list.filter(x => x.id !== carriedId),
+    dismissedCarried: [rec, ...(Array.isArray(inst.dismissedCarried) ? inst.dismissedCarried : [])].slice(0, 6),
+  };
+}
+
+export type RestoreDismissedResult = { inst: Installment } | { error: 'missing' | 'edited' };
+
+// Reverse "no longer due": the payment is overdue again with its original
+// date/extension/note. Refuses if the plan was edited since.
+export function restoreDismissedCarriedPayment(inst: Installment, carriedId: string): RestoreDismissedResult {
+  const recs = Array.isArray(inst.dismissedCarried) ? inst.dismissedCarried : [];
+  const rec = recs.find(r => r.carried.id === carriedId);
+  if (!rec) return { error: 'missing' };
+  if (inst.monthlyPayment !== rec.amount || inst.total !== rec.total
+      || inst.remainingPayments + 1 > inst.totalPayments || inst.paidAmount + 0.005 < rec.applied) {
+    return { error: 'edited' };
+  }
+  const carried = Array.isArray(inst.carried) ? [...inst.carried] : [];
+  if (!carried.some(c => c.id === rec.carried.id)) carried.push(rec.carried);
+  carried.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  return {
+    inst: {
+      ...inst,
+      paidAmount: round2(inst.paidAmount - rec.applied),
+      remainingPayments: inst.remainingPayments + 1,
+      carried,
+      dismissedCarried: recs.filter(r => r.carried.id !== carriedId),
+    },
   };
 }
 
