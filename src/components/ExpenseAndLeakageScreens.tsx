@@ -52,82 +52,8 @@ import {
 import { AppLanguage, ScreenId, Transaction, SavingBox, Commitment, Installment, FinancialGoal } from '../types';
 import { parseAmountInput, formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, parseLocalDateOnly, todayLocalISO, sumCarriedCommitments, sumReservedInstallments } from '../utils';
 
-const EMOJI_SECTIONS: { ar: string; en: string; items: [string, string][] }[] = [
-  { ar: 'طعام وشراب', en: 'Food & Drink', items: [
-    ['🍔','برجر burger'],['🍕','بيتزا pizza'],['☕','قهوة coffee'],['🍽️','مطعم restaurant'],
-    ['🥗','سلطة صحي salad'],['🍗','دجاج chicken'],['🍞','خبز مخبز bread'],['🥤','مشروب drink'],
-    ['🧃','عصير juice'],['🍰','حلا كيك cake'],['🍦','ايس كريم icecream'],['🥘','طبخ اكل meal'],
-    ['🍚','رز rice'],['🛒','تموين بقالة groceries'],['🥕','خضار vegetables'],['🍎','فواكه fruit'],
-    ['🥩','لحم meat'],['🧀','اجبان cheese'],['🍫','شوكولا chocolate'],['🫖','شاي tea'],
-  ]},
-  { ar: 'تسوق', en: 'Shopping', items: [
-    ['🛍️','تسوق shopping'],['👕','ملابس clothes'],['👗','فستان dress'],['👟','حذاء رياضي shoes'],
-    ['👞','حذاء shoes'],['👜','شنطة bag'],['💄','مكياج makeup'],['💍','مجوهرات jewelry'],
-    ['🕶️','نظارة sunglasses'],['🧦','جوارب socks'],['🧢','قبعة cap'],['⌚','ساعة watch'],
-    ['🎽','رياضي sportswear'],['🩳','شورت shorts'],
-  ]},
-  { ar: 'سكن ومرافق', en: 'Home & Utilities', items: [
-    ['🏠','سكن منزل home'],['🏡','بيت فيلا house'],['🔑','ايجار مفتاح rent'],['💡','كهرباء electricity'],
-    ['🚿','ماء استحمام water'],['🚰','مياه water'],['🔥','غاز gas'],['❄️','مكيف تبريد ac'],
-    ['🛋️','اثاث furniture'],['🛏️','سرير bed'],['🪑','كرسي chair'],['🧹','تنظيف cleaning'],
-    ['🧺','غسيل laundry'],['🔌','اجهزة appliances'],['🪣','ادوات tools'],
-  ]},
-  { ar: 'مواصلات', en: 'Transport', items: [
-    ['🚗','سيارة car'],['⛽','بنزين وقود fuel'],['🚕','تاكسي taxi'],['🚌','باص bus'],
-    ['🚇','قطار مترو metro'],['✈️','سفر طيران travel'],['🛵','دباب scooter'],['🚲','دراجة bike'],
-    ['🅿️','مواقف parking'],['🛞','اطارات صيانة tires'],['🧳','سفر حقائب luggage'],['🚙','سيارة عائلية suv'],
-  ]},
-  { ar: 'صحة', en: 'Health', items: [
-    ['🏥','مستشفى hospital'],['💊','دواء medicine'],['💉','تطعيم injection'],['🩺','طبيب doctor'],
-    ['🦷','اسنان dentist'],['👓','نظارة طبية glasses'],['🩹','اسعافات firstaid'],['🧴','عناية care'],
-    ['🧘','استرخاء wellness'],['🚑','طوارئ emergency'],
-  ]},
-  { ar: 'تعليم', en: 'Education', items: [
-    ['🎓','تعليم جامعة education'],['📚','كتب books'],['✏️','قرطاسية stationery'],['🎒','مدرسة school'],
-    ['🏫','مدرسة school'],['📝','دورات courses'],['🖍️','رسم اطفال drawing'],['📐','ادوات هندسية geometry'],
-    ['🔬','مختبر lab'],['💻','حاسب computer'],
-  ]},
-  { ar: 'أسرة وأطفال', en: 'Family & Kids', items: [
-    ['👶','طفل رضيع baby'],['🍼','حليب رضاعة milk'],['🧸','العاب toys'],['🚼','مواليد infant'],
-    ['👨👩👧','عائلة family'],['🎠','ترفيه اطفال kids'],['🧷','حفاضات diapers'],['🪁','لعب play'],
-    ['👧','بنت girl'],['👦','ولد boy'],
-  ]},
-  { ar: 'ترفيه', en: 'Entertainment', items: [
-    ['🎬','سينما افلام cinema'],['🎮','العاب gaming'],['📺','اشتراكات tv'],['🎵','موسيقى music'],
-    ['🎧','سماعات audio'],['🎤','غناء karaoke'],['🎪','فعاليات events'],['🎨','فنون art'],
-    ['📱','تطبيقات apps'],['🎟️','تذاكر tickets'],['🎲','العاب games'],['📖','قراءة reading'],
-  ]},
-  { ar: 'رياضة', en: 'Fitness', items: [
-    ['🏋️','نادي جيم gym'],['⚽','كرة قدم football'],['🏀','سلة basketball'],['🏊','سباحة swimming'],
-    ['🚴','دراجة cycling'],['🏃','جري running'],['🥊','ملاكمة boxing'],['🎾','تنس tennis'],
-    ['⛳','جولف golf'],['🧗','تسلق climbing'],
-  ]},
-  { ar: 'مناسبات وهدايا', en: 'Gifts & Occasions', items: [
-    ['🎁','هدية gift'],['🎉','مناسبة احتفال celebration'],['💐','ورد flowers'],['🎂','عيد ميلاد birthday'],
-    ['💒','زواج wedding'],['🕌','عيد مناسبة eid'],['🐑','ذبيحة عقيقة sacrifice'],['🍬','ضيافة sweets'],
-    ['🎊','عزيمة party'],['💌','دعوة invitation'],
-  ]},
-  { ar: 'عمل وخدمات', en: 'Work & Services', items: [
-    ['💼','عمل اعمال business'],['🏢','مكتب office'],['🖥️','معدات equipment'],['📊','تقارير reports'],
-    ['🖨️','طباعة printing'],['📞','اتصالات calls'],['✂️','حلاقة barber'],['🔧','صيانة maintenance'],
-    ['🪛','تصليح repair'],['👔','رسمي formal'],
-  ]},
-  { ar: 'مالية', en: 'Finance', items: [
-    ['💰','ادخار savings'],['💳','بطاقة اقساط card'],['🏦','بنك رسوم bank'],['📈','استثمار investment'],
-    ['🧾','فواتير bills'],['💵','نقد cash'],['🪙','عملات coins'],['🔒','طوارئ emergency'],
-    ['📉','خسارة loss'],['🤝','قرض دين loan'],
-  ]},
-  { ar: 'حيوانات ونباتات', en: 'Pets & Plants', items: [
-    ['🐱','قطط cat'],['🐶','كلاب dog'],['🐦','طيور birds'],['🐟','سمك fish'],
-    ['🌱','نباتات plants'],['🌳','حديقة garden'],['🪴','زرع pot'],['🐫','ابل camel'],
-    ['🐎','خيل horse'],['🐰','ارنب rabbit'],
-  ]},
-  { ar: 'أخرى', en: 'Other', items: [
-    ['⚙️','اخرى عام other'],['📌','مهم important'],['⭐','مفضل favorite'],['🔖','علامة tag'],
-    ['📎','متنوع misc'],['🗂️','تصنيف category'],['🧩','متفرقات various'],['🔵','عام general'],
-    ['✳️','اخرى other'],['❓','غير محدد undefined'],
-  ]},
-];
+import { EMOJI_SECTIONS } from '../emojiSections';
+import { OtherIncomeSection } from './OtherIncomeSection';
 
 interface ExpenseAndLeakageScreensProps {
   screenId: ScreenId;
@@ -149,6 +75,7 @@ interface ExpenseAndLeakageScreensProps {
   onAddExpenseFromForm: (amount: number, categoryEn: string, categoryAr: string, titleEn: string, titleAr: string, date: string, categoryId?: string) => void;
   commitments?: Commitment[];
   installments?: Installment[];
+  otherIncomeForBreakdown?: { beforeToday: number; today: number; upcoming: number };
   userSalary?: number;
   goals?: FinancialGoal[];
   daysToSalary?: number;
@@ -174,6 +101,7 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
   commitments,
   installments,
   userSalary = 0,
+  otherIncomeForBreakdown = { beforeToday: 0, today: 0, upcoming: 0 },
   goals = [],
   daysToSalary = 12,
   salaryDay,
@@ -1319,7 +1247,7 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
                         ? 'bg-rose-500/10 text-rose-400 border-rose-500/10' 
                         : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/10'
                     }`}>
-                      {isExpense ? <TrendingDown size={18} /> : <TrendingUp size={18} />}
+                      {isExpense ? <TrendingDown size={18} /> : (tx.incomeSource === 'other' && tx.icon ? <span className="text-lg leading-none" data-testid="history-income-icon">{tx.icon}</span> : <TrendingUp size={18} />)}
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-slate-100">
@@ -1492,6 +1420,13 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
             <span className="font-bold font-mono text-white">{showBalances ? formatMoney(userSalary, lang, currency) : '•••'}</span>
           </div>
 
+          {otherIncomeForBreakdown.beforeToday > 0 && (
+            <div className="flex justify-between items-center py-1.5 border-b border-emerald-950/40" data-testid="other-income-row">
+              <span className="text-slate-400">{isAr ? "دخل آخر (+)" : "Other Income (+)"}</span>
+              <span className="font-bold font-mono text-emerald-400">+{showBalances ? formatMoney(otherIncomeForBreakdown.beforeToday, lang, currency) : '•••'}</span>
+            </div>
+          )}
+
           <div className="flex justify-between items-center py-1.5 border-b border-emerald-950/40">
             <span className="text-slate-400">{isAr ? "الالتزامات المحجوزة (-)" : "Bills Locked (-)"}</span>
             <span className="font-bold font-mono text-amber-500">-{showBalances ? formatMoney(unpaidCommitmentsSum, lang, currency) : '•••'}</span>
@@ -1537,6 +1472,25 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
             ? "ملاحظة: سقف اليوم (قبل صرف اليوم) يُحسب مرة واحدة فقط عند بداية كل يوم من الرصيد المتبقي بعد خصم الالتزامات وما أُنفق قبل اليوم، ثم لا يتغيّر إلا في اليوم التالي — لهذا لا يهتز الرقم للأسفل كلما سجّلت مصروفاً جديداً اليوم."
             : "Note: today's ceiling (before today's spending) is calculated once at the start of each day from what's left after bills and prior spending, then stays fixed until tomorrow — so it never shrinks retroactively as you log more expenses today."}
         </p>
+
+        {otherIncomeForBreakdown.today > 0 && (
+          <p className="text-[10px] text-emerald-400 mt-2 leading-normal" data-testid="other-income-today-hint">
+            {isAr
+              ? `دخل أضفته اليوم (${showBalances ? formatMoney(otherIncomeForBreakdown.today, lang, currency) : '•••'}) يدخل في رقم الغد.`
+              : `Income you added today (${showBalances ? formatMoney(otherIncomeForBreakdown.today, lang, currency) : '•••'}) goes into tomorrow's number.`}
+          </p>
+        )}
+
+        <div className="mt-4">
+          <OtherIncomeSection
+            lang={lang}
+            currency={currency}
+            showBalances={showBalances}
+            salaryDay={salaryDay}
+            transactions={transactions}
+            setTransactions={setTransactions}
+          />
+        </div>
 
         <div className="mt-4 p-4 rounded-xl bg-emerald-950/10 border border-emerald-950/60 flex items-start gap-2.5 text-xs text-slate-300 leading-relaxed">
           <Info size={18} className="text-emerald-400 shrink-0 mt-0.5" />

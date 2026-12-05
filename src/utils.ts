@@ -34,7 +34,7 @@ export function formatMoney(amount: number, lang: AppLanguage, currencyCode: str
   return `${formattedNumber} ${symbol}`;
 }
 
-import { Transaction, SavingBox, Commitment, CarriedCommitment, PaidCarriedCommitment, DismissedCarriedCommitment, FamilyMember, Installment, CarriedPayment, PaidCarriedRecord, DismissedCarriedRecord, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
+import { OtherIncomeType, Transaction, SavingBox, Commitment, CarriedCommitment, PaidCarriedCommitment, DismissedCarriedCommitment, FamilyMember, Installment, CarriedPayment, PaidCarriedRecord, DismissedCarriedRecord, FinancialGoal, BillSplit, SplitParticipant, LinkedBankAccount, KidsCard } from './types';
 
 /**
  * Sums the `amount` field across a list of items (transactions, commitments,
@@ -295,6 +295,54 @@ export function getInstallmentPaymentRows(installments: Installment[], today: Da
       status: st, daysLate: st === 'overdue' ? dayDiff(eff, t) : 0 });
   }
   return rows;
+}
+
+// ───────────────────────── دخل آخر (Other income) ─────────────────────────
+// Money that came in besides the salary. Stored as a normal income Transaction
+// carrying incomeSource === 'other' (so it shows in history/export), and counted
+// in the month's pool only for THIS salary cycle and only from its own date.
+export const OTHER_INCOME_TYPES: { id: OtherIncomeType; ar: string; en: string; emoji: string }[] = [
+  { id: 'savings',    ar: 'ادخار',  en: 'Savings',    emoji: '💰' },
+  { id: 'loan',       ar: 'استلاف', en: 'Loan',       emoji: '🤝' },
+  { id: 'investment', ar: 'استثمار', en: 'Investment', emoji: '📈' },
+  { id: 'bonus',      ar: 'مكافأة', en: 'Bonus',      emoji: '🎁' },
+  { id: 'other',      ar: 'أخرى',   en: 'Other',      emoji: '💵' },
+];
+
+export function isOtherIncome(t: Transaction): boolean {
+  return t.type === 'income' && t.incomeSource === 'other' && Number.isFinite(t.amount) && t.amount > 0;
+}
+
+export interface OtherIncomeTotals {
+  /** received up to and including today, inside this cycle (live remaining balance) */
+  counted: number;
+  /** received before today — the part that enters today's frozen daily base */
+  beforeToday: number;
+  /** received today — enters tomorrow's number */
+  today: number;
+  /** dated later in this cycle — not counted until its day */
+  upcoming: number;
+}
+
+export function sumOtherIncomeForCycle(
+  transactions: Transaction[],
+  salaryDay: number,
+  now: Date = new Date()
+): OtherIncomeTotals {
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  const todayMid = new Date(y, m, d);
+  const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const { cycleStart, cycleEnd } = getCycleBounds(salaryDay, 0, iso);
+  const r: OtherIncomeTotals = { counted: 0, beforeToday: 0, today: 0, upcoming: 0 };
+  for (const t of transactions) {
+    if (!isOtherIncome(t)) continue;
+    const td = parseLocalDateOnly(t.date);
+    if (!(td >= cycleStart && td < cycleEnd)) continue;
+    if (td > todayMid) { r.upcoming += t.amount; continue; }
+    r.counted += t.amount;
+    if (td < todayMid) r.beforeToday += t.amount; else r.today += t.amount;
+  }
+  return r;
 }
 
 // Item 3 (lab): installment payments reserved from the salary = this

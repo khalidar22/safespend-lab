@@ -43,6 +43,7 @@ import {
   LinkedBankAccount,
   KidsCard
 } from '../types';
+import { OtherIncomeSection } from './OtherIncomeSection';
 import type { InstallmentPaymentRow, CommitmentCarriedRow } from '../utils';
 import { formatMoney, payCarriedPayment, undoCarriedPayment, dismissCarriedPayment, restoreDismissedCarriedPayment, cancelInstallmentExtension, parseIso, nextInstallmentDue, formatDayMonth, parseDueDayInput, getInstallmentPaymentRows, formatDaysLate, isoDate, getCycleBounds, sumAmounts, getBnplGuardianStatus, projectBnplRatio, getZakatEstimate, computeEqualSplit, getTotalOwedToUser, buildSplitShareText, createDemoLinkedAccount, getLinkedAccountsTotal, createDemoKidsCard, todayLocalISO, isValidBackupShape, sortCommitmentsByDueProximity, resolveCommitmentPaidDate, getCommitmentCarriedRows, payCarriedCommitment, undoPaidCarriedCommitment, dismissCarriedCommitment, restoreDismissedCarriedCommitment, extendCarriedCommitment, cancelCarriedCommitmentExtension } from '../utils';
 import { CURRENCIES, getCurrency } from '../currencies';
@@ -3332,6 +3333,16 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
         </div>
 
         <div className="flex flex-col gap-3">
+          {/* «دخل آخر» (lab) — money received besides the salary */}
+          <OtherIncomeSection
+            lang={lang}
+            currency={currency}
+            showBalances={showBalances}
+            salaryDay={salaryDay}
+            transactions={transactions}
+            setTransactions={setTransactions}
+          />
+
           {/* Section 0: User Profile Information (Editable) */}
           <div className="bg-[#051613] rounded-2xl border border-emerald-950 p-4.5 flex flex-col items-center gap-4 text-xs shadow-md">
             <div className="relative">

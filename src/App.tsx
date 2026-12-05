@@ -54,7 +54,7 @@ import {
   INITIAL_GOALS,
   INITIAL_FAMILY_MEMBERS
 } from './mockData';
-import { formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, todayLocalISO , rollInstallmentToCycle, rollCommitmentToCycle, getCycleKey, sumCarriedCommitments, sumReservedInstallments } from './utils';
+import { formatMoney, computeLiveSpent, getCycleBounds, sumAmounts, todayLocalISO , rollInstallmentToCycle, rollCommitmentToCycle, getCycleKey, sumCarriedCommitments, sumReservedInstallments, sumOtherIncomeForCycle } from './utils';
 import { loadAppState, saveAppState, saveConflictBackup } from './storage';
 import { KEY_APP_STATE, KEY_DEMO_NOTICE_SEEN, KEY_TOUR_SEEN } from './storageKeys';
 import { supabase } from './supabaseClient';
@@ -316,6 +316,7 @@ export default function App() {
   // The real total remaining balance for the cycle — always live and accurate,
   // used for the "remaining salary" card instead of an approximated multiplication.
   const [leftPoolTotal, setLeftPoolTotal] = useState<number>(0);
+  const [otherIncomeForBreakdown, setOtherIncomeForBreakdown] = useState<{ beforeToday: number; today: number; upcoming: number }>({ beforeToday: 0, today: 0, upcoming: 0 });
 
   // Auto-save State to localStorage on change
   useEffect(() => {
@@ -517,7 +518,10 @@ export default function App() {
 
     // 4. Calculate leftPool — the REAL total remaining balance, always live and
     // accurate regardless of what day it is or how today's ceiling is displayed.
-    const leftPool = userSalary - unpaidCommitmentsSum - spentThisMonth;
+    // «دخل آخر» (lab): money received besides the salary counts for this cycle,
+    // from its own date (future-dated income waits for its day).
+    const otherIncome = sumOtherIncomeForCycle(transactions, salaryDay);
+    const leftPool = userSalary + otherIncome.counted - unpaidCommitmentsSum - spentThisMonth;
     setLeftPoolTotal(leftPool);
 
     // 5. Split spending into "before today" and "today" — freezing must be based on
@@ -559,7 +563,9 @@ export default function App() {
       freshDaysToSalary = (daysInMonthNow - cDay) + nextEffectiveDay;
     }
     const divisor = freshDaysToSalary <= 0 ? 1 : freshDaysToSalary;
-    const leftPoolBeforeToday = userSalary - unpaidCommitmentsSum - spentBeforeToday;
+    // Income received today is NOT in the base — it enters tomorrow's number, exactly
+    // like a commitment added today (the daily base is frozen once per day).
+    const leftPoolBeforeToday = userSalary + otherIncome.beforeToday - unpaidCommitmentsSum - spentBeforeToday;
 
     // The freeze COMMIT (writing todaysSafeAmount/lastDailyCalcDate) is decided using
     // the DEBOUNCED salary, not the live one — the live value passes through every
@@ -568,7 +574,7 @@ export default function App() {
     // would permanently lock today's ceiling to whatever digit happened to be typed
     // when this effect last ran. The debounced value only updates once typing has
     // paused, so it's never a mid-entry fragment.
-    const debouncedLeftPoolBeforeToday = debouncedSalaryForFreeze - unpaidCommitmentsSum - spentBeforeToday;
+    const debouncedLeftPoolBeforeToday = debouncedSalaryForFreeze + otherIncome.beforeToday - unpaidCommitmentsSum - spentBeforeToday;
 
     // A freeze is trusted only while the salary it was computed from still matches the
     // user's current settled salary. Spending never changes userSalary, so logging an
@@ -613,6 +619,7 @@ export default function App() {
     // sums to `availableToday` instead of recomputing a different formula.
     setTodaysDailyBaseForBreakdown(parseFloat(currentDailyBase.toFixed(2)));
     setSpentTodayForBreakdown(parseFloat(spentToday.toFixed(2)));
+    setOtherIncomeForBreakdown({ beforeToday: otherIncome.beforeToday, today: otherIncome.today, upcoming: otherIncome.upcoming });
   }, [userSalary, debouncedSalaryForFreeze, commitments, installments, goals, transactions, daysToSalary, lastResetCycleKey]);
 
   // Helper sums for dashboard
@@ -1086,6 +1093,7 @@ export default function App() {
                   availableToday={availableToday}
                   todaysDailyBaseForBreakdown={todaysDailyBaseForBreakdown}
                   spentTodayForBreakdown={spentTodayForBreakdown}
+                  otherIncomeForBreakdown={otherIncomeForBreakdown}
                   currency={currency}
                   showBalances={showBalances}
                   onAddExpenseFromForm={handleAddExpense}

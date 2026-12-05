@@ -36,7 +36,15 @@ export interface Transaction {
   date: string; // e.g. "2026-07-15"
   icon: string;
   note?: string;
+  // Item «دخل آخر» (lab): money that came in besides the salary (a withdrawal
+  // from savings, a loan, an investment return, a bonus…). Optional, so old
+  // data and old backups keep working untouched. Only transactions carrying
+  // incomeSource === 'other' are added to the month's pool.
+  incomeSource?: 'other';
+  incomeType?: OtherIncomeType;
 }
+
+export type OtherIncomeType = 'savings' | 'loan' | 'investment' | 'bonus' | 'other';
 
 export interface SavingBox {
   id: string;
