@@ -43,7 +43,6 @@ import {
   LinkedBankAccount,
   KidsCard
 } from '../types';
-import { OtherIncomeSection } from './OtherIncomeSection';
 import type { InstallmentPaymentRow, CommitmentCarriedRow } from '../utils';
 import { formatMoney, payCarriedPayment, undoCarriedPayment, dismissCarriedPayment, restoreDismissedCarriedPayment, cancelInstallmentExtension, parseIso, nextInstallmentDue, formatDayMonth, parseDueDayInput, getInstallmentPaymentRows, formatDaysLate, isoDate, getCycleBounds, sumAmounts, getBnplGuardianStatus, projectBnplRatio, getZakatEstimate, computeEqualSplit, getTotalOwedToUser, buildSplitShareText, createDemoLinkedAccount, getLinkedAccountsTotal, createDemoKidsCard, todayLocalISO, isValidBackupShape, sortCommitmentsByDueProximity, resolveCommitmentPaidDate, getCommitmentCarriedRows, payCarriedCommitment, undoPaidCarriedCommitment, dismissCarriedCommitment, restoreDismissedCarriedCommitment, extendCarriedCommitment, cancelCarriedCommitmentExtension } from '../utils';
 import { CURRENCIES, getCurrency } from '../currencies';
@@ -3333,15 +3332,21 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
         </div>
 
         <div className="flex flex-col gap-3">
-          {/* «دخل آخر» (lab) — money received besides the salary */}
-          <OtherIncomeSection
-            lang={lang}
-            currency={currency}
-            showBalances={showBalances}
-            salaryDay={salaryDay}
-            transactions={transactions}
-            setTransactions={setTransactions}
-          />
+          {/* «الدخل» (lab) — main income + other income live on one screen */}
+          <button
+            type="button"
+            data-testid="settings-income-row"
+            onClick={() => onNavigate('income')}
+            className="w-full bg-[#051613] rounded-2xl border border-emerald-950 p-4 flex items-center justify-between gap-3 text-start shadow-md"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white">{isAr ? "الدخل" : "Income"}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">
+                {isAr ? "الراتب ودخل آخر (ادخار، استلاف، استثمار…)" : "Salary and other income (savings, loan, investment…)"}
+              </div>
+            </div>
+            {isAr ? <ChevronLeft size={16} className="text-slate-500 shrink-0" /> : <ChevronRight size={16} className="text-slate-500 shrink-0" />}
+          </button>
 
           {/* Section 0: User Profile Information (Editable) */}
           <div className="bg-[#051613] rounded-2xl border border-emerald-950 p-4.5 flex flex-col items-center gap-4 text-xs shadow-md">

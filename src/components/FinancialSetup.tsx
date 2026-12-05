@@ -16,6 +16,7 @@ import {
   Activity
 } from 'lucide-react';
 import { AppLanguage, ScreenId, Commitment, FinancialPersona } from '../types';
+import { MainIncomeFields } from './MainIncomeFields';
 import { FINANCIAL_PERSONAS, PERSONA_ACCENT } from '../mockData';
 import { resolveCommitmentPaidDate, parseAmountInput, lenientAmount, formatMoney } from '../utils';
 
@@ -113,17 +114,6 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
   const [editingAmountRowId, setEditingAmountRowId] = useState<string | null>(null);
   const [editingAmountRowValue, setEditingAmountRowValue] = useState('');
   const [customAmountDisplay, setCustomAmountDisplay] = useState<string | null>(null);
-  // Arabic-input fix: salary is edited through a text buffer so Arabic digits,
-  // ٫ / decimal comma and half-typed values ("35,") survive between keystrokes.
-  const [salaryText, setSalaryText] = useState<string>(userSalary ? String(userSalary) : '');
-  const lastSalaryRef = useRef<number>(userSalary);
-  useEffect(() => {
-    if (userSalary !== lastSalaryRef.current) {
-      lastSalaryRef.current = userSalary;
-      setSalaryText(userSalary ? String(userSalary) : '');
-    }
-  }, [userSalary]);
-
   const handleToggleCommitment = (id: string) => {
     const target = commitments.find(c => c.id === id);
     if (!target) return;
@@ -353,99 +343,15 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
           </p>
 
           <div className="flex flex-col gap-4">
-            {/* Income Source */}
-            <div>
-              <label className="text-xs text-emerald-400 font-bold block mb-1.5">
-                {isAr ? "مصدر الدخل" : "Income Source"}
-              </label>
-              <div className="relative">
-                <Briefcase size={16} className="absolute top-3 left-3 text-slate-400" />
-                <input
-                  type="text"
-                  value={userIncomeSource}
-                  onChange={(e) => setUserIncomeSource(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2.5 bg-[#051411] border border-emerald-950 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
-                  placeholder={isAr ? "مثال: الراتب الأساسي" : "e.g. Primary Salary"}
-                />
-              </div>
-            </div>
-
-            {/* Income Amount */}
-            <div>
-              <label className="text-xs text-emerald-400 font-bold block mb-1.5">
-                {isAr ? "مبلغ الدخل الشهري" : "Monthly Income Amount"}
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={salaryText}
-                  onChange={(e) => {
-                    // Keeps the M17 guards: never store a non-finite value, cap at
-                    // 10 million. Invalid/half-typed text keeps the previous valid value.
-                    const txt = e.target.value;
-                    setSalaryText(txt);
-                    if (txt.trim() === '') { lastSalaryRef.current = 0; setUserSalary(0); return; }
-                    const r = parseAmountInput(txt);
-                    if (!r.ok) return;
-                    const v = Math.min(10_000_000, r.value);
-                    lastSalaryRef.current = v;
-                    setUserSalary(v);
-                  }}
-                  className="w-full px-4 py-2.5 bg-[#051411] border border-emerald-950 rounded-xl text-xs text-white font-mono font-bold focus:outline-none focus:border-emerald-500"
-                  placeholder="15000"
-                />
-              </div>
-            </div>
-
-            {/* Pay day */}
-            <div>
-              <label className="text-xs text-emerald-400 font-bold block mb-1.5">
-                {isAr ? "تاريخ نزول الراتب" : "Salary Payday"}
-              </label>
-              <div className="bg-[#051411] border border-emerald-950 rounded-xl p-2.5">
-                {/* اليوم المختار */}
-                <div className="flex items-center gap-2 mb-2 px-0.5">
-                  <Calendar size={14} className="text-emerald-400 shrink-0" />
-                  <span className="text-[11px] text-slate-300 font-bold">
-                    {salaryDay} {isAr ? "من كل شهر" : "of each month"}
-                  </span>
-                </div>
-
-                {/* شبكة الأيام 1–31 */}
-                {/* M19 fix: each cell was only ~26px tall (py-1.5 + text), well
-                    under the ~44px minimum touch target (WCAG 2.5.5 / iOS HIG).
-                    min-h-[44px] keeps every day tappable without misfires,
-                    matching the min-w-[44px]/min-h-[44px] convention already
-                    used for icon buttons elsewhere in this project. aria-label/
-                    aria-pressed make the grid usable by screen readers, which
-                    previously only had the bare day number. */}
-                <div className="grid grid-cols-7 gap-1">
-                  {Array.from({ length: 31 }, (_, i) => i + 1).map((day) => (
-                    <button
-                      key={day}
-                      type="button"
-                      onClick={() => setSalaryDay(day)}
-                      aria-label={isAr ? `يوم ${day} من كل شهر` : `Day ${day} of each month`}
-                      aria-pressed={salaryDay === day}
-                      className={`min-h-[44px] rounded-lg text-[11px] font-mono font-bold transition-all flex items-center justify-center ${
-                        salaryDay === day
-                          ? 'bg-emerald-500 text-[#030d0a]'
-                          : 'bg-[#020d0a] text-slate-400 hover:text-white hover:bg-emerald-950/40'
-                      }`}
-                    >
-                      {day}
-                    </button>
-                  ))}
-                </div>
-
-                <p className="text-[9px] text-slate-500 mt-2 px-0.5 leading-relaxed">
-                  {isAr
-                    ? "في الشهور القصيرة يُحتسب آخر يوم في الشهر."
-                    : "In shorter months, the last day of the month is used."}
-                </p>
-              </div>
-            </div>
+            <MainIncomeFields
+              lang={lang}
+              userSalary={userSalary}
+              setUserSalary={setUserSalary}
+              userIncomeSource={userIncomeSource}
+              setUserIncomeSource={setUserIncomeSource}
+              salaryDay={salaryDay}
+              setSalaryDay={setSalaryDay}
+            />
 
           </div>
         </div>

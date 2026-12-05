@@ -65,6 +65,7 @@ import { DashboardScreen } from './components/DashboardScreen';
 import { CoachMarksTour } from './components/CoachMarksTour';
 import { SplashLanguageOnboarding } from './components/SplashLanguageOnboarding';
 import { FinancialSetup } from './components/FinancialSetup';
+import { IncomeScreen } from './components/IncomeScreen';
 import { ExpenseAndLeakageScreens } from './components/ExpenseAndLeakageScreens';
 import { ManagementScreens } from './components/ManagementScreens';
 
@@ -100,6 +101,8 @@ export default function App() {
   const [microThresholdPct, setMicroThresholdPct] = useState<number>(savedState?.microThresholdPct ?? 3);
   const [lastResetCycleKey, setLastResetCycleKey] = useState<string>(savedState?.lastResetCycleKey || '');
   const [activeScreen, setActiveScreen] = useState<ScreenId>(savedState ? 'dashboard' : 'splash');
+  // «الدخل» (lab): the screen to return to when leaving the Income screen.
+  const [incomeBack, setIncomeBack] = useState<ScreenId>('dashboard');
   const [showBalances, setShowBalances] = useState<boolean>(savedState?.showBalances !== undefined ? savedState.showBalances : true);
   const [showNotifications, setShowNotifications] = useState<boolean>(false);
   // Bell dot: stores the last "seen" negative-state fingerprint (leak/unpaid) so the
@@ -783,7 +786,7 @@ export default function App() {
     { id: 'commitments_setup', num: 6, labelAr: 'إعداد الالتزامات', labelEn: 'Bills & Commitments' },
     { id: 'dashboard', num: 7, labelAr: 'الصفحة الرئيسية', labelEn: 'Main Dashboard (7)' },
     { id: 'boxes', num: 8, labelAr: 'فئات الإنفاق', labelEn: 'Spending Categories' },
-    { id: 'add_expense', num: 9, labelAr: 'إضافة مصروف أو دخل', labelEn: 'Add Expense or Income Form' },
+    { id: 'add_expense', num: 9, labelAr: 'إضافة مصروف', labelEn: 'Add Expense Form' },
     { id: 'history', num: 10, labelAr: 'سجل العمليات', labelEn: 'Transaction ledger' },
     { id: 'daily_limit', num: 11, labelAr: 'كم أستطيع أن أصرف؟', labelEn: 'Spend Limit Detail' },
     { id: 'leakage', num: 12, labelAr: 'كشف التسرب المالي', labelEn: 'Leakage Detector' },
@@ -799,6 +802,7 @@ export default function App() {
     { id: 'premium', num: 19, labelAr: 'الاشتراك المميز', labelEn: 'Premium Subscription' },
     { id: 'splits', num: 20, labelAr: 'قسمة الفواتير', labelEn: 'Split Bills' },
     { id: 'open_banking', num: 21, labelAr: 'ربط الحسابات (تجريبي)', labelEn: 'Bank Linking (Demo)' },
+    { id: 'income', num: 22, labelAr: 'الدخل', labelEn: 'Income' },
   ];
 
   const showBottomNav = !['splash', 'language', 'currency_setup', 'onboarding', 'persona', 'income_setup', 'commitments_setup'].includes(activeScreen);
@@ -1038,6 +1042,24 @@ export default function App() {
                 />
               )}
 
+              {/* 22: «الدخل» — main income + other income (lab) */}
+              {activeScreen === 'income' && (
+                <IncomeScreen
+                  lang={lang}
+                  currency={currency}
+                  showBalances={showBalances}
+                  userSalary={userSalary}
+                  setUserSalary={setUserSalary}
+                  userIncomeSource={userIncomeSource}
+                  setUserIncomeSource={setUserIncomeSource}
+                  salaryDay={salaryDay}
+                  setSalaryDay={setSalaryDay}
+                  transactions={transactions}
+                  setTransactions={setTransactions}
+                  onBack={() => setActiveScreen(incomeBack)}
+                />
+              )}
+
               {/* 7: Dashboard Screen (Primary focal screen of the app) */}
               {activeScreen === 'dashboard' && (
                 <DashboardScreen
@@ -1059,6 +1081,7 @@ export default function App() {
                   familyMembers={familyMembers}
                   installments={installments}
                   onNavigate={(id) => {
+                    if (id === 'income') { setIncomeBack('dashboard'); setActiveScreen('income'); return; }
                     if (id === 'notifications') {
                       // Snapshot the current negative-state fingerprint as "seen" —
                       // this makes the bell dot disappear now, and it will only
@@ -1085,7 +1108,7 @@ export default function App() {
                 <ExpenseAndLeakageScreens
                   screenId={activeScreen}
                   lang={lang}
-                  onNavigate={(id) => setActiveScreen(id)}
+                  onNavigate={(id) => { if (id === 'income') setIncomeBack(activeScreen); setActiveScreen(id); }}
                   transactions={transactions}
                   setTransactions={setTransactions}
                   savingBoxes={savingBoxes}
@@ -1113,7 +1136,7 @@ export default function App() {
                 <ManagementScreens
                   screenId={activeScreen}
                   lang={lang}
-                  onNavigate={(id) => setActiveScreen(id)}
+                  onNavigate={(id) => { if (id === 'income') setIncomeBack(activeScreen); setActiveScreen(id); }}
                   commitments={commitments}
                   setCommitments={setCommitments}
                   installments={installments}
@@ -1672,7 +1695,7 @@ export default function App() {
                 <button 
                   onClick={() => setActiveScreen('add_expense')}
                   className="w-12 h-12 rounded-full bg-emerald-500 flex items-center justify-center text-[#030d0a] shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 hover:scale-105 active:scale-95 transition-all glow-emerald-strong cursor-pointer shrink-0"
-                  title={isAr ? "إضافة مصروف أو دخل" : "Add expense or income"}
+                  title={isAr ? "إضافة مصروف" : "Add Expense"}
                 >
                   <Plus size={24} className="stroke-[3]" />
                 </button>

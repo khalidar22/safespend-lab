@@ -483,7 +483,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </div>
 
             {/* Remaining salary balance for the rest of the cycle */}
-            <div className="mt-4 bg-[#04120f] border border-emerald-600/50 rounded-2xl p-3.5 flex justify-between items-center">
+            {/* «الدخل» (lab): tapping the remaining-salary card opens the Income screen
+                (main income + other income). */}
+            <button
+              type="button"
+              data-testid="dash-income-card"
+              onClick={() => onNavigate('income')}
+              aria-label={isAr ? "المتبقي من الراتب — فتح شاشة الدخل" : "Remaining salary — open Income"}
+              className="mt-4 w-full bg-[#04120f] border border-emerald-600/50 rounded-2xl p-3.5 flex justify-between items-center gap-2 text-start"
+            >
               <span className="text-[11px] text-slate-400 font-bold leading-tight shrink-0">
                 {isAr ? "المتبقي من الراتب" : "Remaining salary"}
               </span>
@@ -514,7 +522,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     : (isAr ? `على ${daysToSalary} يوم` : `over ${daysToSalary} days`)}
                 </div>
               </div>
-            </div>
+              {isAr ? <ChevronLeft size={14} className="text-slate-500 shrink-0" /> : <ChevronRight size={14} className="text-slate-500 shrink-0" />}
+            </button>
           </div>
         </div>
       </div>

@@ -22,7 +22,8 @@ export type ScreenId =
   | 'settings'          // 18
   | 'premium'           // 19
   | 'splits'            // 20 — Phase 2: social bill splitting
-  | 'open_banking';     // 21 — Phase 3: bank linking (demo preview)
+  | 'open_banking'      // 21 — Phase 3: bank linking (demo preview)
+  | 'income';           // 22 — «الدخل» (lab): main income + other income
 
 export interface Transaction {
   id: string;

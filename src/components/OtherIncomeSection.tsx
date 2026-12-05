@@ -14,8 +14,7 @@ import { EMOJI_SECTIONS } from '../emojiSections';
 
 // «دخل آخر» (lab): money that came in besides the salary — a withdrawal from
 // savings, a loan, an investment return, a bonus… One shared section used by the
-// «المزيد»/settings (full: totals + list + delete) and, in `compact` mode, by the
-// «دخل آخر» tab of the "+" screen (form only, then back to the dashboard).
+// «الدخل» screen.
 
 interface Props {
   lang: AppLanguage;
@@ -24,17 +23,13 @@ interface Props {
   salaryDay: number;
   transactions: Transaction[];
   setTransactions: React.Dispatch<React.SetStateAction<Transaction[]>>;
-  /** Form-only mode used inside the "+" screen: always open, no totals/list. */
-  compact?: boolean;
-  /** compact mode: called when the user leaves (cancel, or «رجوع للرئيسية» after saving). */
-  onDone?: () => void;
 }
 
 const isoOf = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export const OtherIncomeSection: React.FC<Props> = ({
-  lang, currency, showBalances, salaryDay, transactions, setTransactions, compact = false, onDone,
+  lang, currency, showBalances, salaryDay, transactions, setTransactions,
 }) => {
   const isAr = lang === 'ar';
   const today = todayLocalISO();
@@ -42,7 +37,7 @@ export const OtherIncomeSection: React.FC<Props> = ({
   const minDate = isoOf(cycleStart);
   const maxDate = isoOf(new Date(cycleEnd.getFullYear(), cycleEnd.getMonth(), cycleEnd.getDate() - 1));
 
-  const [open, setOpen] = useState(compact);
+  const [open, setOpen] = useState(false);
   const [type, setType] = useState<OtherIncomeType>('savings');
   const [name, setName] = useState('');
   const [amountText, setAmountText] = useState('');
@@ -149,7 +144,7 @@ export const OtherIncomeSection: React.FC<Props> = ({
 
   return (
     <div className="bg-[#051613] rounded-2xl border border-emerald-950 p-4 flex flex-col gap-3 text-xs" data-testid="other-income-section" dir={isAr ? 'rtl' : 'ltr'}>
-      {!compact && (<div>
+      <div>
         <h4 className="text-[11px] text-emerald-400 font-bold uppercase tracking-wider mb-0.5">
           {isAr ? 'دخل آخر هذا الشهر' : 'Other income this month'}
         </h4>
@@ -158,9 +153,9 @@ export const OtherIncomeSection: React.FC<Props> = ({
             ? 'مبلغ جاءك غير الراتب: سحبت من ادخارك، استلفت، عائد استثمار، مكافأة… يُضاف إلى ما تصرفه هذا الشهر فقط.'
             : 'Money that came in besides your salary: savings withdrawal, a loan, an investment return, a bonus… It adds to this month only.'}
         </p>
-      </div>)}
+      </div>
 
-      {!compact && (totals.counted > 0 || totals.upcoming > 0) && (
+      {(totals.counted > 0 || totals.upcoming > 0) && (
         <div className="flex flex-col gap-1" data-testid="oi-total">
           {totals.counted > 0 && (
             <div className="flex justify-between items-center" data-testid="oi-received">
@@ -177,7 +172,7 @@ export const OtherIncomeSection: React.FC<Props> = ({
         </div>
       )}
 
-      {!compact && items.length > 0 && (
+      {items.length > 0 && (
         <div className="flex flex-col gap-1.5" data-testid="oi-list">
           {items.map(it => (
             <div key={it.id} className="flex flex-col gap-1.5 p-2.5 rounded-xl bg-emerald-950/10 border border-emerald-950/60" data-testid="oi-item">
@@ -222,18 +217,7 @@ export const OtherIncomeSection: React.FC<Props> = ({
         <p className="text-[10px] text-emerald-400 leading-relaxed" data-testid="oi-saved">{savedMsg}</p>
       )}
 
-      {compact && !open ? (
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" data-testid="oi-back-home" onClick={() => onDone?.()}
-            className="py-2.5 rounded-xl bg-emerald-500 text-[#030d0a] font-extrabold text-xs min-h-[44px]">
-            {isAr ? 'رجوع للرئيسية' : 'Back to home'}
-          </button>
-          <button type="button" data-testid="oi-add-another" onClick={() => { setOpen(true); setSavedMsg(''); }}
-            className="py-2.5 rounded-xl bg-emerald-950/60 text-slate-200 font-bold text-xs min-h-[44px]">
-            {isAr ? 'إضافة دخل آخر' : 'Add another'}
-          </button>
-        </div>
-      ) : !open ? (
+      {!open ? (
         <button
           type="button"
           data-testid="oi-add-btn"
@@ -352,7 +336,7 @@ export const OtherIncomeSection: React.FC<Props> = ({
               className="py-2.5 rounded-xl bg-emerald-500 text-[#030d0a] font-extrabold text-xs min-h-[44px]">
               {isAr ? 'حفظ الدخل' : 'Save income'}
             </button>
-            <button type="button" data-testid="oi-cancel" onClick={() => { resetForm(); if (compact) { onDone?.(); } else { setOpen(false); } }}
+            <button type="button" data-testid="oi-cancel" onClick={() => { resetForm(); setOpen(false); }}
               className="py-2.5 rounded-xl bg-emerald-950/60 text-slate-200 font-bold text-xs min-h-[44px]">
               {isAr ? 'إلغاء' : 'Cancel'}
             </button>
