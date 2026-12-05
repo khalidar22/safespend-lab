@@ -1038,6 +1038,8 @@ export default function App() {
                   salaryDay={salaryDay}
                   setSalaryDay={setSalaryDay}
                   setTransactions={setTransactions}
+                  transactions={transactions}
+                  showBalances={showBalances}
                   currency={currency}
                 />
               )}

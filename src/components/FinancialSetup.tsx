@@ -15,8 +15,9 @@ import {
   Hash,
   Activity
 } from 'lucide-react';
-import { AppLanguage, ScreenId, Commitment, FinancialPersona } from '../types';
+import { AppLanguage, ScreenId, Commitment, FinancialPersona, Transaction } from '../types';
 import { MainIncomeFields } from './MainIncomeFields';
+import { OtherIncomeSection } from './OtherIncomeSection';
 import { FINANCIAL_PERSONAS, PERSONA_ACCENT } from '../mockData';
 import { resolveCommitmentPaidDate, parseAmountInput, lenientAmount, formatMoney } from '../utils';
 
@@ -54,6 +55,8 @@ interface FinancialSetupProps {
   salaryDay: number;
   setSalaryDay: (day: number) => void;
   setTransactions: React.Dispatch<React.SetStateAction<any[]>>;
+  transactions?: Transaction[]; // «دخل آخر» (lab): shown under the main income on the income step
+  showBalances?: boolean;
   currency?: string; // Item 2d (lab): only used to format the overdue-delete warning
 }
 
@@ -72,6 +75,8 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
   salaryDay,
   setSalaryDay,
   setTransactions,
+  transactions = [],
+  showBalances = true,
   currency = 'SAR',
 }) => {
   const isAr = lang === 'ar';
@@ -351,7 +356,16 @@ export const FinancialSetup: React.FC<FinancialSetupProps> = ({
               setUserIncomeSource={setUserIncomeSource}
               salaryDay={salaryDay}
               setSalaryDay={setSalaryDay}
-            />
+            >
+              <OtherIncomeSection
+                lang={lang}
+                currency={currency}
+                showBalances={showBalances}
+                salaryDay={salaryDay}
+                transactions={transactions}
+                setTransactions={setTransactions}
+              />
+            </MainIncomeFields>
 
           </div>
         </div>
