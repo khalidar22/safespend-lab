@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Search, Trash2 } from 'lucide-react';
-import { AppLanguage, Transaction, OtherIncomeType } from '../types';
+import { AppLanguage, Transaction, OtherIncomeType, FinancialGoal } from '../types';
 import {
   OTHER_INCOME_TYPES,
   isOtherIncome,
@@ -23,13 +23,18 @@ interface Props {
   salaryDay: number;
   transactions: Transaction[];
   setTransactions: React.Dispatch<React.SetStateAction<Transaction[]>>;
+  /** Savings goals (optional). With these, a savings-type income points to «الأهداف» for withdrawals,
+      and deleting an income that was a withdrawal from a goal gives the amount back to that goal. */
+  goals?: FinancialGoal[];
+  setGoals?: React.Dispatch<React.SetStateAction<FinancialGoal[]>>;
+  onOpenGoals?: () => void;
 }
 
 const isoOf = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export const OtherIncomeSection: React.FC<Props> = ({
-  lang, currency, showBalances, salaryDay, transactions, setTransactions,
+  lang, currency, showBalances, salaryDay, transactions, setTransactions, goals = [], setGoals, onOpenGoals,
 }) => {
   const isAr = lang === 'ar';
   const today = todayLocalISO();
@@ -100,12 +105,17 @@ export const OtherIncomeSection: React.FC<Props> = ({
     setTransactions(prev => [tx, ...prev]);
     setSavedMsg(d > today
       ? (isAr ? `أُضيف الدخل. يُحسب من يوم ${d}.` : `Income added. It counts from ${d}.`)
-      : (isAr ? 'أُضيف الدخل. يظهر أثره في رقم الغد.' : "Income added. It shows up in tomorrow's number."));
+      : (isAr ? 'أُضيف الدخل. يظهر أثره في رقم اليوم.' : "Income added. It shows in today's number."));
     resetForm();
     setOpen(false);
   };
 
   const handleDelete = (id: string) => {
+    const gone = transactions.find(t => t.id === id);
+    if (gone?.goalId && setGoals) {
+      // it was a withdrawal from a goal: give the amount back to that goal (if it still exists)
+      setGoals(prev => prev.map(g => g.id === gone.goalId ? { ...g, current: g.current + gone.amount } : g));
+    }
     setTransactions(prev => prev.filter(t => t.id !== id));
     setConfirmDeleteId(null);
     setSavedMsg('');
@@ -198,7 +208,9 @@ export const OtherIncomeSection: React.FC<Props> = ({
               {confirmDeleteId === it.id && (
                 <div className="flex flex-col gap-1.5 p-2 rounded-lg bg-rose-500/5 border border-rose-500/20" data-testid="oi-del-confirm">
                   <p className="text-[10px] text-slate-300 leading-relaxed">
-                    {isAr ? 'حذف هذا الدخل؟ يتغيّر رقم الغد ولا يتأثر رقم اليوم.' : "Delete this income? Tomorrow's number changes; today's does not."}
+                    {it.goalId
+                      ? (isAr ? 'حذف هذا الدخل؟ يُعاد المبلغ إلى رصيد الهدف ويُعاد حساب رقم اليوم.' : "Delete this income? The amount goes back to the goal's balance and today's number is recalculated.")
+                      : (isAr ? 'حذف هذا الدخل؟ يُعاد حساب رقم اليوم.' : "Delete this income? Today's number is recalculated.")}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" data-testid="oi-del-yes" onClick={() => handleDelete(it.id)}
@@ -247,6 +259,18 @@ export const OtherIncomeSection: React.FC<Props> = ({
               ))}
             </div>
           </div>
+
+          {type === 'savings' && goals.length > 0 && (
+            <div className="text-[10px] text-slate-300 leading-relaxed p-2 rounded-lg bg-emerald-500/5 border border-emerald-500/20 flex flex-col gap-1.5" data-testid="oi-goal-hint">
+              <span>{isAr ? 'سحبت من هدف ادخار؟ اسحب من شاشة «الأهداف» ليُنقص رصيد الهدف ويُسجَّل هنا تلقائياً.' : 'Did you take it from a savings goal? Withdraw from the Goals screen so the goal balance drops and it is recorded here automatically.'}</span>
+              {onOpenGoals && (
+                <button type="button" data-testid="oi-open-goals" onClick={onOpenGoals}
+                  className="self-start px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
+                  {isAr ? 'فتح الأهداف' : 'Open Goals'}
+                </button>
+              )}
+            </div>
+          )}
 
           {type === 'loan' && (
             <p className="text-[10px] text-amber-400 leading-relaxed p-2 rounded-lg bg-amber-500/5 border border-amber-500/20" data-testid="oi-loan-hint">
@@ -326,7 +350,7 @@ export const OtherIncomeSection: React.FC<Props> = ({
           <p className="text-[10px] text-slate-400 leading-relaxed" data-testid="oi-effect-note">
             {date > today
               ? (isAr ? `هذا الدخل لن يُحسب قبل يوم ${date}.` : `This income will not count before ${date}.`)
-              : (isAr ? 'الدخل المضاف اليوم يدخل في رقم الغد، لا في رقم اليوم.' : "Income added today goes into tomorrow's number, not today's.")}
+              : (isAr ? 'يظهر أثر هذا الدخل في رقم اليوم.' : "This income shows in today's number.")}
           </p>
 
           {error && <p className="text-[10px] text-rose-400" data-testid="oi-error">{error}</p>}

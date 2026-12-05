@@ -74,7 +74,7 @@ interface ExpenseAndLeakageScreensProps {
   onAddExpenseFromForm: (amount: number, categoryEn: string, categoryAr: string, titleEn: string, titleAr: string, date: string, categoryId?: string) => void;
   commitments?: Commitment[];
   installments?: Installment[];
-  otherIncomeForBreakdown?: { beforeToday: number; today: number; upcoming: number };
+  otherIncomeForBreakdown?: { counted: number; upcoming: number };
   userSalary?: number;
   goals?: FinancialGoal[];
   daysToSalary?: number;
@@ -100,7 +100,7 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
   commitments,
   installments,
   userSalary = 0,
-  otherIncomeForBreakdown = { beforeToday: 0, today: 0, upcoming: 0 },
+  otherIncomeForBreakdown = { counted: 0, upcoming: 0 },
   goals = [],
   daysToSalary = 12,
   salaryDay,
@@ -1419,10 +1419,10 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
             <span className="font-bold font-mono text-white">{showBalances ? formatMoney(userSalary, lang, currency) : '•••'}</span>
           </div>
 
-          {otherIncomeForBreakdown.beforeToday > 0 && (
+          {otherIncomeForBreakdown.counted > 0 && (
             <div className="flex justify-between items-center py-1.5 border-b border-emerald-950/40" data-testid="other-income-row">
               <span className="text-slate-400">{isAr ? "دخل آخر (+)" : "Other Income (+)"}</span>
-              <span className="font-bold font-mono text-emerald-400">+{showBalances ? formatMoney(otherIncomeForBreakdown.beforeToday, lang, currency) : '•••'}</span>
+              <span className="font-bold font-mono text-emerald-400">+{showBalances ? formatMoney(otherIncomeForBreakdown.counted, lang, currency) : '•••'}</span>
             </div>
           )}
 
@@ -1472,13 +1472,6 @@ export const ExpenseAndLeakageScreens: React.FC<ExpenseAndLeakageScreensProps> =
             : "Note: today's ceiling (before today's spending) is calculated once at the start of each day from what's left after bills and prior spending, then stays fixed until tomorrow — so it never shrinks retroactively as you log more expenses today."}
         </p>
 
-        {otherIncomeForBreakdown.today > 0 && (
-          <p className="text-[10px] text-emerald-400 mt-2 leading-normal" data-testid="other-income-today-hint">
-            {isAr
-              ? `دخل أضفته اليوم (${showBalances ? formatMoney(otherIncomeForBreakdown.today, lang, currency) : '•••'}) يدخل في رقم الغد.`
-              : `Income you added today (${showBalances ? formatMoney(otherIncomeForBreakdown.today, lang, currency) : '•••'}) goes into tomorrow's number.`}
-          </p>
-        )}
 
         <button
           type="button"

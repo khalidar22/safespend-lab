@@ -17,11 +17,15 @@ interface Props {
   setSalaryDay: (day: number) => void;
   /** onboarding: emptying the field stores 0 (Continue is then blocked). The «الدخل» screen keeps the last valid salary instead. */
   emptyMeansZero?: boolean;
+  /** «الدخل» screen: the pay day is shown, not editable (changing it mid-month re-rolls the salary cycle and un-pays bills). */
+  paydayReadOnly?: boolean;
+  /** small note shown under the amount */
+  amountNote?: React.ReactNode;
   children?: React.ReactNode;
 }
 
 export const MainIncomeFields: React.FC<Props> = ({
-  lang, userSalary, setUserSalary, userIncomeSource, setUserIncomeSource, salaryDay, setSalaryDay, emptyMeansZero = true, children,
+  lang, userSalary, setUserSalary, userIncomeSource, setUserIncomeSource, salaryDay, setSalaryDay, emptyMeansZero = true, paydayReadOnly = false, amountNote, children,
 }) => {
   const isAr = lang === 'ar';
   // Arabic-input fix: salary is edited through a text buffer so Arabic digits,
@@ -83,9 +87,32 @@ export const MainIncomeFields: React.FC<Props> = ({
             </div>
 
 
+      {amountNote}
+
       {children}
 
-            {/* Pay day */}
+            {paydayReadOnly ? (
+        <div data-testid="payday-readonly">
+          <label className="text-xs text-emerald-400 font-bold block mb-1.5">
+            {isAr ? "تاريخ نزول الراتب" : "Salary Payday"}
+          </label>
+          <div className="bg-[#051411] border border-emerald-950 rounded-xl p-3 flex flex-col gap-1.5">
+            <div className="flex items-center gap-2">
+              <Calendar size={14} className="text-emerald-400 shrink-0" />
+              <span className="text-[11px] text-slate-200 font-bold">
+                {salaryDay} {isAr ? "من كل شهر" : "of each month"}
+              </span>
+            </div>
+            <p className="text-[10px] text-slate-500 leading-relaxed">
+              {isAr
+                ? "يوم النزول يُضبط عند الإعداد. تغييره في منتصف الشهر قد يُخلّ بحسابات هذا الشهر، لذلك لا يُتاح هنا."
+                : "The pay day is set during setup. Changing it mid-month can disturb this month's calculations, so it is not editable here."}
+            </p>
+          </div>
+        </div>
+      ) : (
+      <>
+      {/* Pay day */}
             <div>
               <label className="text-xs text-emerald-400 font-bold block mb-1.5">
                 {isAr ? "تاريخ نزول الراتب" : "Salary Payday"}
@@ -133,6 +160,8 @@ export const MainIncomeFields: React.FC<Props> = ({
                 </p>
               </div>
             </div>
+      </>
+      )}
     </>
   );
 };

@@ -319,7 +319,7 @@ export default function App() {
   // The real total remaining balance for the cycle — always live and accurate,
   // used for the "remaining salary" card instead of an approximated multiplication.
   const [leftPoolTotal, setLeftPoolTotal] = useState<number>(0);
-  const [otherIncomeForBreakdown, setOtherIncomeForBreakdown] = useState<{ beforeToday: number; today: number; upcoming: number }>({ beforeToday: 0, today: 0, upcoming: 0 });
+  const [otherIncomeForBreakdown, setOtherIncomeForBreakdown] = useState<{ counted: number; upcoming: number }>({ counted: 0, upcoming: 0 });
 
   // Auto-save State to localStorage on change
   useEffect(() => {
@@ -566,9 +566,9 @@ export default function App() {
       freshDaysToSalary = (daysInMonthNow - cDay) + nextEffectiveDay;
     }
     const divisor = freshDaysToSalary <= 0 ? 1 : freshDaysToSalary;
-    // Income received today is NOT in the base — it enters tomorrow's number, exactly
-    // like a commitment added today (the daily base is frozen once per day).
-    const leftPoolBeforeToday = userSalary + otherIncome.beforeToday - unpaidCommitmentsSum - spentBeforeToday;
+    // «دخل آخر»: money received counts in today's number at once (same as correcting the
+    // salary): the freeze below is refreshed whenever salary + counted other income changes.
+    const leftPoolBeforeToday = userSalary + otherIncome.counted - unpaidCommitmentsSum - spentBeforeToday;
 
     // The freeze COMMIT (writing todaysSafeAmount/lastDailyCalcDate) is decided using
     // the DEBOUNCED salary, not the live one — the live value passes through every
@@ -577,7 +577,7 @@ export default function App() {
     // would permanently lock today's ceiling to whatever digit happened to be typed
     // when this effect last ran. The debounced value only updates once typing has
     // paused, so it's never a mid-entry fragment.
-    const debouncedLeftPoolBeforeToday = debouncedSalaryForFreeze + otherIncome.beforeToday - unpaidCommitmentsSum - spentBeforeToday;
+    const debouncedLeftPoolBeforeToday = debouncedSalaryForFreeze + otherIncome.counted - unpaidCommitmentsSum - spentBeforeToday;
 
     // A freeze is trusted only while the salary it was computed from still matches the
     // user's current settled salary. Spending never changes userSalary, so logging an
@@ -588,8 +588,11 @@ export default function App() {
     // every earlier failure mode automatically: a freeze left at 0 (setup incomplete) or
     // at a stray mid-typing digit no longer matches the settled salary, so it heals
     // itself on the next run without needing a version marker or a zero special-case.
+    // `frozenWithSalary` holds the basis = salary + other income counted so far (equal to the
+    // plain salary when there is no other income, so older saved data behaves as before).
+    const freezeBasis = debouncedSalaryForFreeze + otherIncome.counted;
     const freezeBasisIsStale =
-      lastDailyCalcDate === todayKey && frozenWithSalary !== debouncedSalaryForFreeze;
+      lastDailyCalcDate === todayKey && frozenWithSalary !== freezeBasis;
 
     // Item 2d (lab): on the first open of a new salary cycle this effect runs once
     // BEFORE the cycle-roll effect's changes have landed, i.e. with last cycle's
@@ -602,7 +605,7 @@ export default function App() {
       const freshDailyAmount = Math.max(0, debouncedLeftPoolBeforeToday / divisor);
       setTodaysSafeAmount(parseFloat(freshDailyAmount.toFixed(2)));
       setLastDailyCalcDate(todayKey);
-      setFrozenWithSalary(debouncedSalaryForFreeze);
+      setFrozenWithSalary(freezeBasis);
       setFreezeMethodVersion(FREEZE_METHOD_VERSION);
     }
 
@@ -622,7 +625,7 @@ export default function App() {
     // sums to `availableToday` instead of recomputing a different formula.
     setTodaysDailyBaseForBreakdown(parseFloat(currentDailyBase.toFixed(2)));
     setSpentTodayForBreakdown(parseFloat(spentToday.toFixed(2)));
-    setOtherIncomeForBreakdown({ beforeToday: otherIncome.beforeToday, today: otherIncome.today, upcoming: otherIncome.upcoming });
+    setOtherIncomeForBreakdown({ counted: otherIncome.counted, upcoming: otherIncome.upcoming });
   }, [userSalary, debouncedSalaryForFreeze, commitments, installments, goals, transactions, daysToSalary, lastResetCycleKey]);
 
   // Helper sums for dashboard
@@ -1058,6 +1061,9 @@ export default function App() {
                   setSalaryDay={setSalaryDay}
                   transactions={transactions}
                   setTransactions={setTransactions}
+                  goals={goals}
+                  setGoals={setGoals}
+                  onOpenGoals={() => setActiveScreen('goals')}
                   onBack={() => setActiveScreen(incomeBack)}
                 />
               )}

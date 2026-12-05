@@ -43,6 +43,8 @@ export interface Transaction {
   // incomeSource === 'other' are added to the month's pool.
   incomeSource?: 'other';
   incomeType?: OtherIncomeType;
+  /** set when this income is a withdrawal from a savings goal (the goal's balance was lowered by the same amount) */
+  goalId?: string;
 }
 
 export type OtherIncomeType = 'savings' | 'loan' | 'investment' | 'bonus' | 'other';

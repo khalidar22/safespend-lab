@@ -419,6 +419,8 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [goalTargetError, setGoalTargetError] = useState<string | null>(null);
   const [depositAmounts, setDepositAmounts] = useState<{ [goalId: string]: string }>({});
+  // «سحب من هدف» (lab): per-goal feedback line (error or confirmation)
+  const [goalWithdrawMsg, setGoalWithdrawMsg] = useState<{ [goalId: string]: { ok: boolean; text: string } }>({});
   const [goalToDelete, setGoalToDelete] = useState<FinancialGoal | null>(null);
   const [goalToTransferFrom, setGoalToTransferFrom] = useState<FinancialGoal | null>(null);
   const [reportsCyclesAgo, setReportsCyclesAgo] = useState<number>(0);
@@ -2821,15 +2823,15 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
                   <div className="h-full rounded-full transition-all duration-500" style={{ backgroundColor: g.color, width: `${pct}%` }}></div>
                 </div>
 
-                <div className="flex justify-between items-center text-[10px] mt-2.5">
+                <div className="flex flex-col items-stretch gap-1 text-[10px] mt-2.5">
                   <span className="text-slate-400">{isAr ? "المتوفر حالياً:" : "Current Balance:"} <span className="font-bold text-white font-mono">{showBalances ? formatMoney(g.current, lang, currency) : '•••'}</span></span>
                   <div className="flex gap-2 w-full mt-2">
                     <input 
                       type="number"
-                      placeholder={isAr ? "ادخار مبلغ (مثال: 150)" : "Save amount (e.g. 150)"}
+                      placeholder={isAr ? "المبلغ (مثال: 150)" : "Amount (e.g. 150)"}
                       value={depositAmounts[g.id] || ''}
-                      onChange={(e) => setDepositAmounts(prev => ({ ...prev, [g.id]: e.target.value }))}
-                      className="bg-[#030d0a] border border-emerald-950/80 px-2.5 py-1.5 text-[10px] rounded-lg text-white w-2/3 focus:outline-none focus:border-emerald-500/50 font-mono font-bold"
+                      onChange={(e) => { setDepositAmounts(prev => ({ ...prev, [g.id]: e.target.value })); setGoalWithdrawMsg(prev => ({ ...prev, [g.id]: { ok: true, text: '' } })); }}
+                      className="bg-[#030d0a] border border-emerald-950/80 px-2.5 py-1.5 text-[10px] rounded-lg text-white flex-1 min-w-0 focus:outline-none focus:border-emerald-500/50 font-mono font-bold"
                     />
                     <button 
                       onClick={() => {
@@ -2862,11 +2864,51 @@ export const ManagementScreens: React.FC<ManagementScreensProps> = ({
                         // Clear input
                         setDepositAmounts(prev => ({ ...prev, [g.id]: '' }));
                       }}
-                      className="w-1/3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-[#030d0a] text-[10px] font-bold rounded-lg transition-all cursor-pointer"
+                      className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-[#030d0a] text-[10px] font-bold rounded-lg transition-all cursor-pointer"
                     >
                       {isAr ? "ادخار" : "Save"}
                     </button>
+
+                    <button
+                      type="button"
+                      data-testid={`goal-withdraw-${g.id}`}
+                      onClick={() => {
+                        const val = parseFloat(depositAmounts[g.id] || '');
+                        if (isNaN(val) || val <= 0) return;
+                        if (val > g.current) {
+                          setGoalWithdrawMsg(prev => ({ ...prev, [g.id]: { ok: false, text: isAr ? 'لا يمكن سحب أكثر من رصيد الهدف.' : "You can't withdraw more than the goal's balance." } }));
+                          return;
+                        }
+                        // 1. Lower the goal's balance.
+                        setGoals(prev => prev.map(item => item.id === g.id ? { ...item, current: item.current - val } : item));
+                        // 2. The money is back in your hands: record it as other income (savings type),
+                        //    linked to the goal so deleting that income gives the amount back to the goal.
+                        const wTx = {
+                          id: `oi-goal-${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+                          titleAr: `سحب من هدف: ${g.titleAr}`,
+                          titleEn: `Withdrawal from goal: ${g.titleEn}`,
+                          categoryAr: 'ادخار',
+                          categoryEn: 'Savings',
+                          amount: val,
+                          type: 'income' as const,
+                          date: todayLocalISO(),
+                          icon: '💰',
+                          incomeSource: 'other' as const,
+                          incomeType: 'savings' as const,
+                          goalId: g.id,
+                        };
+                        setTransactions(prev => [wTx, ...prev]);
+                        setDepositAmounts(prev => ({ ...prev, [g.id]: '' }));
+                        setGoalWithdrawMsg(prev => ({ ...prev, [g.id]: { ok: true, text: isAr ? `سُحب ${formatMoney(val, lang, currency)} من الهدف ويظهر في رقم اليوم.` : `${formatMoney(val, lang, currency)} withdrawn from the goal; it shows in today's number.` } }));
+                      }}
+                      className="px-3 py-1.5 bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold rounded-lg transition-all cursor-pointer"
+                    >
+                      {isAr ? "سحب" : "Withdraw"}
+                    </button>
                   </div>
+                  {goalWithdrawMsg[g.id]?.text && (
+                    <p className={`text-[10px] mt-1.5 ${goalWithdrawMsg[g.id].ok ? 'text-emerald-400' : 'text-rose-400'}`} data-testid={`goal-withdraw-msg-${g.id}`}>{goalWithdrawMsg[g.id].text}</p>
+                  )}
                 </div>
               </div>
             );
